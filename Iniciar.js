@@ -1,6 +1,6 @@
 javascript:(()=>{"use strict";
 
-/* VITOR CONTROL v7.0 — TRAVA MATEMÁTICA DE 1 ÚNICO CARD ATIVO POR VEZ */
+/* VITOR CONTROL v7.1 — LÓGICA ORIGINAL ESTÁVEL + WIDGETS PADRONIZADOS + PAINEL EXPANDIDO */
 
 const ID="vitor-control-integrado";
 const ID_RELOGIO="vitor-control-relogio-box";
@@ -365,7 +365,7 @@ const avisoTrava=document.createElement("div");
 avisoTrava.id="vc-trava-aviso";
 document.body.appendChild(avisoTrava);
 
-/* TRAVA DE 3 CLIQUES COM SUPORTE A SHADOW DOM E POINTERDOWN/CLICK */
+/* TRAVA DE 3 CLIQUES NO BOTÃO VERMELHO DE ENCERRAR */
 
 let cliquesEncerrar=0;
 let timerResetTrava=null;
@@ -612,112 +612,10 @@ ui.querySelector("#vc-zerar").addEventListener("click",()=>{
     }
 });
 
-/* CAPTURA DIRETA DO CLIQUE NO CARD DA LISTA LATERAL */
-
-let ultimoGrupoClicado=null;
-
-function registrarCliqueListaLateral(e){
-    const caminho=typeof e.composedPath==="function"?e.composedPath():[e.target];
-    for(const no of caminho){
-        if(no&&no.nodeType===1&&no.classList?.contains("interaction-group")){
-            ultimoGrupoClicado=no;
-            break;
-        }
-    }
-}
-document.addEventListener("pointerdown",registrarCliqueListaLateral,true);
-
-/* LEITURA DO TIMER NATIVO QUANDO A INTERAÇÃO ESTÁ ABERTA NO CENTRO */
-
-function lerTempoTexto(texto){
-    if(!texto)return null;
-    const match=texto.trim().match(/^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})$/);
-    if(!match)return null;
-    const h=Number(match[1]||0);
-    const m=Number(match[2]||0);
-    const s=Number(match[3]||0);
-    return (h*3600)+(m*60)+s;
-}
-
-function buscarTimerLigacaoNoCentro(){
-    const nosTopo=document.querySelectorAll("span,div,time");
-    for(const el of nosTopo){
-        if(el.closest("#"+ID)||el.closest("#"+ID_RELOGIO)||el.closest(".interaction-group"))continue;
-        if(el.children.length===0){
-            const rect=el.getBoundingClientRect();
-            if(rect.top>45&&rect.top<165&&rect.left>230&&rect.left<600){
-                const seg=lerTempoTexto(el.textContent);
-                if(seg!==null)return seg;
-            }
-        }
-    }
-    return null;
-}
-
-function detectarLigacao(grupo){
-    const iconeEl=grupo.querySelector(".interaction-type-icon-v2, [class*='interaction-type-icon']");
-    const classesIcone=iconeEl?.className||"";
-    const ariaLabels=Array.from(grupo.querySelectorAll("[aria-label],[title],[icon-name]"))
-        .map(el=>(el.getAttribute("aria-label")||"")+" "+(el.getAttribute("title")||"")+" "+(el.getAttribute("icon-name")||""))
-        .join(" ");
-    return /voice|call|phone|chamada|ligação|ligacao/i.test(classesIcone+" "+ariaLabels);
-}
-
-/* IDENTIFICA QUAL ÚNICO GRUPO ESTÁ REALMENTE SELECIONADO */
-
-function grupoEstaVisualmenteSelecionado(grupo){
-    if(grupo.classList.contains("is-selected")||grupo.classList.contains("selected")||grupo.classList.contains("active")){
-        return true;
-    }
-    const cardInterno=grupo.querySelector(".acd-interaction-card-v2, [aria-selected='true'], [aria-current='true']");
-    if(cardInterno){
-        if(
-            cardInterno.classList.contains("is-selected")||
-            cardInterno.classList.contains("selected")||
-            cardInterno.getAttribute("aria-selected")==="true"||
-            cardInterno.getAttribute("aria-current")==="true"
-        ){
-            return true;
-        }
-        /* Verifica se o card tem o fundo azulado de seleção do Genesys */
-        const bg=getComputedStyle(cardInterno).backgroundColor||"";
-        const rgb=bg.match(/\d+/g);
-        if(rgb&&rgb.length>=3){
-            const r=Number(rgb[0]),g=Number(rgb[1]),b=Number(rgb[2]);
-            /* Fundo azul claro do Genesys tem B visivelmente maior que R (ex: rgb(230, 242, 255)) */
-            if(b>220&&b-r>=15)return true;
-        }
-    }
-    return false;
-}
-
-function descobrirUnicoGrupoAberto(listaGrupos){
-    if(listaGrupos.length===0)return null;
-
-    /* 1. Verifica quais grupos estão visualmente selecionados no Genesys */
-    const selecionados=listaGrupos.filter(grupoEstaVisualmenteSelecionado);
-    if(selecionados.length===1){
-        return selecionados[0];
-    }
-
-    /* 2. Se houver empate ou nenhum detectado pela classe, usa o último grupo clicado (se ainda existir na lista) */
-    if(ultimoGrupoClicado&&listaGrupos.includes(ultimoGrupoClicado)){
-        return ultimoGrupoClicado;
-    }
-
-    /* 3. Se houver apenas 1 conversa na fila inteira e o painel central estiver aberto, retorna ela */
-    if(listaGrupos.length===1){
-        return listaGrupos[0];
-    }
-
-    return null;
-}
-
-/* CONTROLE INDIVIDUAL DAS INTERAÇÕES */
+/* LÓGICA EXATA DA VERSÃO v5.1 QUE VOCÊ APROVOU */
 
 const cronometros=new Map();
 let ultimoInstante=Date.now();
-let seqId=0;
 
 function formatarSegundos(totalSeg){
     const s=Math.floor(totalSeg);
@@ -726,6 +624,48 @@ function formatarSegundos(totalSeg){
     const secs=s%60;
     const pad=n=>String(n).padStart(2,"0");
     return hrs>0?`${hrs}:${pad(mins)}:${pad(secs)}`:`${pad(mins)}:${pad(secs)}`;
+}
+
+function normalizar(txt){
+    return (txt||"").replace(/\s+/g," ").trim().toLowerCase();
+}
+
+function descobrirClienteAbertoNoCentro(listaGrupos){
+    const candidatos=listaGrupos.map(g=>({
+        grupo:g,
+        nomeNorm:normalizar(g.querySelector(".participant-name")?.textContent)
+    })).filter(c=>c.nomeNorm.length>0);
+
+    if(candidatos.length===0)return null;
+
+    const marcados=candidatos.filter(c=>
+        c.grupo.classList.contains("is-selected")||
+        c.grupo.querySelector(".is-selected")!==null
+    );
+    if(marcados.length===1){
+        return marcados[0].grupo;
+    }
+
+    const elementosTopo=document.querySelectorAll("span,div,h1,h2,h3,a");
+    for(const el of elementosTopo){
+        if(el.closest("#"+ID)||el.closest("#"+ID_RELOGIO)||el.closest(".interaction-group"))continue;
+        if(el.children.length>1)continue;
+
+        const rect=el.getBoundingClientRect();
+        if(rect.width===0||rect.height===0)continue;
+        if(rect.left<230||rect.top<45||rect.top>145)continue;
+
+        const textoCentro=normalizar(el.textContent);
+        if(!textoCentro)continue;
+
+        for(const cand of candidatos){
+            if(textoCentro===cand.nomeNorm||textoCentro.startsWith(cand.nomeNorm)){
+                return cand.grupo;
+            }
+        }
+    }
+
+    return null;
 }
 
 function atualizarBadgeNoCard(grupo,item){
@@ -757,137 +697,9 @@ function atualizarBadgeNoCard(grupo,item){
     }
 }
 
-function obterIdExclusivoDoGrupo(grupo){
-    if(!grupo.dataset.vcUid){
-        seqId++;
-        grupo.dataset.vcUid="grp_"+seqId+"_"+Date.now();
-    }
-    return grupo.dataset.vcUid;
-}
-
 function processarInteracoes(){
 
     if(dados.data!==hoje()){
         dados.data=hoje();
         dados.total=0;
-        dados.concluidos=[];
-        cronometros.clear();
-        salvar();
-    }
-
-    const agora=Date.now();
-    const delta=Math.max(0,Math.min(2,(agora-ultimoInstante)/1000));
-    ultimoInstante=agora;
-
-    const grupos=Array.from(document.querySelectorAll(".interaction-group"));
-    const grupoAberto=descobrirUnicoGrupoAberto(grupos);
-    const chavesAtivas=new Set();
-
-    /* Trava matemática: garante que no máximo 1 card avance no relógio por ciclo */
-    let jaContouUmNesteCiclo=false;
-
-    grupos.forEach((grupo,idx)=>{
-        const nomeBruto=grupo.querySelector(".participant-name")?.textContent.trim()||`Cliente ${idx+1}`;
-        const fila=grupo.querySelector(".int-queue")?.textContent.trim()||"";
-        const isVoz=detectarLigacao(grupo);
-
-        const uid=obterIdExclusivoDoGrupo(grupo);
-        const chave=`${uid}::${nomeBruto}::${fila}`;
-        const chaveHistoricoDia=`${nomeBruto}::${fila}`;
-        chavesAtivas.add(chave);
-
-        let estaContando=(grupo===grupoAberto)&&!jaContouUmNesteCiclo;
-        if(estaContando){
-            jaContouUmNesteCiclo=true;
-        }
-
-        if(!cronometros.has(chave)){
-            cronometros.set(chave,{
-                nome:nomeBruto,
-                isVoz,
-                segundos:0,
-                ativo:false,
-                contabilizado:dados.concluidos.includes(chaveHistoricoDia)
-            });
-        }
-
-        const item=cronometros.get(chave);
-        item.isVoz=isVoz;
-        item.ativo=estaContando;
-
-        if(item.ativo){
-            item.segundos+=delta;
-
-            if(isVoz){
-                const tempoChamada=buscarTimerLigacaoNoCentro();
-                if(tempoChamada!==null){
-                    item.segundos=Math.max(item.segundos,tempoChamada);
-                }
-            }
-
-            if(item.segundos>=60&&!item.contabilizado){
-                item.contabilizado=true;
-                if(!dados.concluidos.includes(chaveHistoricoDia)){
-                    dados.concluidos.push(chaveHistoricoDia);
-                    dados.total++;
-                    salvar();
-                }
-            }
-        }
-
-        atualizarBadgeNoCard(grupo,item);
-    });
-
-    for(const chave of cronometros.keys()){
-        if(!chavesAtivas.has(chave)){
-            cronometros.delete(chave);
-        }
-    }
-}
-
-/* ATUALIZAÇÃO DOS DOIS WIDGETS */
-
-function atualizarVisual(){
-
-    const elTotal=ui.querySelector("#vc-total");
-    const elBarra=ui.querySelector("#vc-barra");
-
-    elTotal.textContent=dados.total+"/"+dados.meta;
-    elTotal.classList.toggle("vc-meta-batida",dados.total>=dados.meta);
-
-    const pctMeta=Math.min(100,(dados.total/dados.meta)*100);
-    elBarra.style.width=pctMeta+"%";
-    elBarra.style.background=dados.total>=dados.meta?"#22c55e":"#d97706";
-
-    uiRelogio.textContent=
-        new Date().toLocaleTimeString("pt-BR",{hour12:false});
-}
-
-/* CICLO PRINCIPAL */
-
-let ativo=true;
-
-function ciclo(){
-    if(!ativo)return;
-    try{
-        processarInteracoes();
-        atualizarVisual();
-    }catch(erro){
-        console.warn("Vitor Control:",erro);
-    }
-}
-
-const intervalo=setInterval(ciclo,1000);
-
-window.__vcCleanup=()=>{
-    ativo=false;
-    clearInterval(intervalo);
-    eventosBloqueio.forEach(ev=>document.removeEventListener(ev,interceptarAcaoEncerrar,true));
-    document.removeEventListener("pointerdown",registrarCliqueListaLateral,true);
-};
-
-window.addEventListener("pagehide",window.__vcCleanup);
-
-ciclo();
-
-})();
+        dados.
