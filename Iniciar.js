@@ -1,38 +1,56 @@
+
 (() => {
   "use strict";
-  // VITOR CONTROL — versão integrada, sem painel flutuante.
+
   const ID = "vitor-control-integrado";
   const CSS = "vitor-control-integrado-css";
+
   if (document.getElementById(ID)) return;
 
-  const KEY = "vitorControl.integrado.v2";
+  const KEY = "vitorControl.integrado.v3";
   const DAY = new Date().toLocaleDateString("en-CA");
 
-  const state = (() => {
-    try {
-      const v = JSON.parse(localStorage.getItem(KEY) || "null");
-      return v && v.day === DAY ? v : {
-        day: DAY, goal: 45, total: 0, times: {}, counted: {}
-      };
-    } catch {
-      return {
-        day: DAY, goal: 45, total: 0, times: {}, counted: {}
-      };
-    }
-  })();
+  const initial = {
+    day: DAY,
+    goal: 45,
+    total: 0,
+    times: {},
+    counted: {}
+  };
+
+  let state;
+
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) || "null");
+    state = saved && saved.day === DAY
+      ? { ...initial, ...saved }
+      : { ...initial };
+  } catch {
+    state = { ...initial };
+  }
 
   const started = new Map();
+  const badges = new Map();
+
   let active = null;
   let closeClicks = 0;
   let closeReset = null;
   let observer = null;
+  let renderTimer = null;
+  let rendering = false;
 
-  const save = () =>
-    localStorage.setItem(KEY, JSON.stringify(state));
+  const save = () => {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(state));
+    } catch (e) {
+      console.warn("Vitor Control: não foi possível salvar.", e);
+    }
+  };
 
   const txt = el =>
     (el?.innerText || el?.textContent || "")
-      .replace(/\s+/g, " ").trim();
+      .replace(/\s+/g, " ")
+      .trim();
 
   const visible = el =>
     !!(el && (
@@ -48,7 +66,9 @@
 
   const elapsed = k =>
     Number(state.times[k] || 0) +
-    (started.has(k) ? (Date.now() - started.get(k)) / 1000 : 0);
+    (started.has(k)
+      ? (Date.now() - started.get(k)) / 1000
+      : 0);
 
   function pause(k) {
     if (!k || !started.has(k)) return;
@@ -71,14 +91,25 @@
   }
 
   function disconnectButton() {
-    return [
-      ...document.querySelectorAll(
-        'button,[role="button"],input[type="button"],input[type="submit"]'
-      )
-    ].find(el =>
-      visible(el) &&
-      /^(DESCONECTAR|DISCONNECT)$/i.test(txt(el))
+    const elements = document.querySelectorAll(
+      'button,[role="button"],input[type="button"],input[type="submit"]'
     );
+
+    for (const el of elements) {
+      if (!visible(el)) continue;
+
+      const label = [
+        txt(el),
+        el.getAttribute("aria-label"),
+        el.getAttribute("title")
+      ].filter(Boolean).join(" ");
+
+      if (/^(DESCONECTAR|DISCONNECT)$/i.test(label.trim())) {
+        return el;
+      }
+    }
+
+    return null;
   }
 
   function rows() {
@@ -91,47 +122,54 @@
       '[class*="interaction-item"]'
     ];
 
-    const set = new Set();
+    const found = new Set();
 
-    selectors.forEach(s => {
-      document.querySelectorAll(s).forEach(el => {
-        if (visible(el) && txt(el).length > 2) set.add(el);
+    for (const selector of selectors) {
+      document.querySelectorAll(selector).forEach(el => {
+        if (
+          visible(el) &&
+          txt(el).length > 2 &&
+          !el.closest(`#${ID}`)
+        ) {
+          found.add(el);
+        }
       });
-    });
+    }
 
-    if (!set.size) {
-      [
-        ...document.querySelectorAll('button,[role="button"],a')
-      ].forEach(el => {
+    if (!found.size) {
+      document.querySelectorAll(
+        'button,[role="button"],a'
+      ).forEach(el => {
         const r = el.getBoundingClientRect();
         const t = txt(el);
 
         if (
           visible(el) &&
-          r.left < innerWidth * .35 &&
+          r.left < innerWidth * 0.35 &&
           r.width > 100 &&
           r.height > 28 &&
           r.height < 220 &&
           /COBRANÇA DIGITAL|CHAT|CHAMADA|WHATSAPP|INTERAÇÃO/i.test(t)
         ) {
-          set.add(el);
+          found.add(el);
         }
       });
     }
 
-    return [...set].filter(el => !el.closest(`#${ID}`));
+    return [...found];
   }
 
   function keyFor(row, i) {
-    for (const a of [
-      'data-interaction-id',
-      'data-conversation-id',
-      'data-id',
-      'id',
-      'aria-label'
+    for (const attr of [
+      "data-interaction-id",
+      "data-conversation-id",
+      "data-id",
+      "id"
     ]) {
-      const v = row.getAttribute(a);
-      if (v && v.length > 3) return `${a}:${v}`;
+      const value = row.getAttribute(attr);
+      if (value && value.length > 3) {
+        return `${attr}:${value}`;
+      }
     }
 
     return `row:${txt(row).slice(0, 180) || i}`;
@@ -146,17 +184,17 @@
   }
 
   function addIndicators() {
-    if (!document.getElementById('vc-total')) {
-      const el = document.createElement('div');
-      el.id = 'vc-total';
-      el.innerHTML = '<small>ATENDIMENTOS</small><b></b>';
+    if (!document.getElementById("vc-total")) {
+      const el = document.createElement("div");
+      el.id = "vc-total";
+      el.innerHTML = "<small>ATENDIMENTOS</small><b></b>";
       document.body.appendChild(el);
     }
 
-    if (!document.getElementById('vc-clock')) {
-      const el = document.createElement('div');
-      el.id = 'vc-clock';
-      el.innerHTML = '<small>HORÁRIO</small><b></b>';
+    if (!document.getElementById("vc-clock")) {
+      const el = document.createElement("div");
+      el.id = "vc-clock";
+      el.innerHTML = "<small>HORÁRIO</small><b></b>";
       document.body.appendChild(el);
     }
   }
@@ -164,15 +202,14 @@
   function addSecurity() {
     const red = disconnectButton();
 
-    if (!red || document.getElementById('vc-security')) return;
+    if (!red || document.getElementById("vc-security")) return;
 
-    const box = document.createElement('span');
-    box.id = 'vc-security';
+    const box = document.createElement("span");
+    box.id = "vc-security";
 
     box.innerHTML = `
       <button id="vc-lock" title="Proteção de encerramento">🛡</button>
       <button id="vc-gear" title="Configurações">⚙</button>
-
       <div id="vc-settings">
         <label for="vc-goal">Meta diária</label>
         <input id="vc-goal" type="number" min="1" max="9999">
@@ -180,39 +217,128 @@
       </div>
     `;
 
-    red.insertAdjacentElement('beforebegin', box);
+    red.insertAdjacentElement("beforebegin", box);
   }
 
   function render() {
-    addIndicators();
-    addSecurity();
+    if (rendering || !document.body) return;
 
-    const total = document.querySelector('#vc-total b');
-    const clock = document.querySelector('#vc-clock b');
+    rendering = true;
+
+    if (observer) observer.disconnect();
+
+    try {
+      addIndicators();
+      addSecurity();
+
+      const list = rows();
+
+      const current = list
+        .filter(selected)
+        .sort((a, b) =>
+          a.getBoundingClientRect().width -
+          b.getBoundingClientRect().width
+        )[0] || null;
+
+      switchTo(
+        current ? keyFor(current, list.indexOf(current)) : null
+      );
+
+      if (
+        active &&
+        elapsed(active) >= 60 &&
+        !state.counted[active]
+      ) {
+        state.counted[active] = true;
+        state.total++;
+        save();
+      }
+
+      const present = new Set();
+
+      list.forEach((row, i) => {
+        const key = keyFor(row, i);
+        present.add(key);
+
+        let badge = row.querySelector(":scope > .vc-row-timer");
+
+        if (!badge) {
+          badge = document.createElement("span");
+          badge.className = "vc-row-timer";
+          row.appendChild(badge);
+        }
+
+        badges.set(key, badge);
+        badge.textContent = fmt(elapsed(key));
+        badge.classList.toggle("running", key === active);
+
+        badge.title = key === active
+          ? "Atendimento em andamento"
+          : "Tempo acumulado deste atendimento";
+      });
+
+      for (const [key, badge] of badges) {
+        if (!badge.isConnected) badges.delete(key);
+      }
+
+      const total = document.querySelector("#vc-total b");
+      if (total) total.textContent = `${state.total}/${state.goal}`;
+
+    } catch (e) {
+      console.error("Vitor Control:", e);
+    } finally {
+      if (observer && document.body) {
+        observer.observe(document.body, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: [
+            "aria-selected",
+            "data-selected",
+            "data-state",
+            "aria-current",
+            "class"
+          ]
+        });
+      }
+
+      rendering = false;
+    }
+  }
+
+  function scheduleRender() {
+    if (renderTimer) return;
+
+    renderTimer = setTimeout(() => {
+      renderTimer = null;
+      render();
+    }, 350);
+  }
+
+  function tick() {
+    const clock = document.querySelector("#vc-clock b");
+
+    if (clock) {
+      clock.textContent = new Date().toLocaleTimeString(
+        "pt-BR",
+        { hour12: false }
+      );
+    }
+
+    const total = document.querySelector("#vc-total b");
 
     if (total) {
       total.textContent = `${state.total}/${state.goal}`;
     }
 
-    if (clock) {
-      clock.textContent = new Date().toLocaleTimeString(
-        'pt-BR',
-        { hour12: false }
-      );
+    for (const [key, badge] of badges) {
+      if (!badge.isConnected) {
+        badges.delete(key);
+        continue;
+      }
+
+      badge.textContent = fmt(elapsed(key));
     }
-
-    const list = rows();
-
-    const current = list
-      .filter(selected)
-      .sort((a, b) =>
-        a.getBoundingClientRect().width -
-        b.getBoundingClientRect().width
-      )[0] || null;
-
-    switchTo(
-      current ? keyFor(current, list.indexOf(current)) : null
-    );
 
     if (
       active &&
@@ -222,32 +348,17 @@
       state.counted[active] = true;
       state.total++;
       save();
-    }
 
-    list.forEach((row, i) => {
-      const k = keyFor(row, i);
-
-      let badge = row.querySelector(':scope > .vc-row-timer');
-
-      if (!badge) {
-        badge = document.createElement('span');
-        badge.className = 'vc-row-timer';
-        row.appendChild(badge);
+      if (total) {
+        total.textContent = `${state.total}/${state.goal}`;
       }
-
-      badge.textContent = fmt(elapsed(k));
-      badge.classList.toggle('running', k === active);
-
-      badge.title = k === active
-        ? 'Atendimento em andamento'
-        : 'Tempo acumulado deste atendimento';
-    });
+    }
   }
 
   function styles() {
     if (document.getElementById(CSS)) return;
 
-    const s = document.createElement('style');
+    const s = document.createElement("style");
     s.id = CSS;
 
     s.textContent = `
@@ -372,33 +483,33 @@
     const t = e.target instanceof Element ? e.target : null;
     if (!t) return;
 
-    if (t.closest('#vc-gear')) {
-      const p = document.getElementById('vc-settings');
-      p?.classList.toggle('open');
+    if (t.closest("#vc-gear")) {
+      const panel = document.getElementById("vc-settings");
+      panel?.classList.toggle("open");
 
-      const i = document.getElementById('vc-goal');
-      if (i) i.value = state.goal;
+      const input = document.getElementById("vc-goal");
+      if (input) input.value = state.goal;
 
       e.preventDefault();
       e.stopPropagation();
       return;
     }
 
-    if (t.closest('#vc-save')) {
+    if (t.closest("#vc-save")) {
       const n = Number(
-        document.getElementById('vc-goal')?.value
+        document.getElementById("vc-goal")?.value
       );
 
       if (Number.isInteger(n) && n >= 1 && n <= 9999) {
         state.goal = n;
         save();
 
-        document.getElementById('vc-settings')
-          ?.classList.remove('open');
+        document.getElementById("vc-settings")
+          ?.classList.remove("open");
 
-        render();
+        tick();
       } else {
-        alert('Informe uma meta válida.');
+        alert("Informe uma meta válida.");
       }
 
       e.preventDefault();
@@ -406,20 +517,25 @@
       return;
     }
 
-    if (t.closest('#vc-lock')) {
+    if (t.closest("#vc-lock")) {
       e.preventDefault();
       e.stopPropagation();
       return;
     }
 
-    const b = t.closest(
+    const button = t.closest(
       'button,[role="button"],input[type="button"],input[type="submit"]'
     );
 
-    if (
-      !b ||
-      !/^(DESCONECTAR|DISCONNECT)$/i.test(txt(b))
-    ) return;
+    if (!button) return;
+
+    const label = [
+      txt(button),
+      button.getAttribute("aria-label"),
+      button.getAttribute("title")
+    ].filter(Boolean).join(" ");
+
+    if (!/^(DESCONECTAR|DISCONNECT)$/i.test(label.trim())) return;
 
     closeClicks++;
     clearTimeout(closeReset);
@@ -442,26 +558,32 @@
   styles();
   render();
 
-  document.addEventListener('click', clickHandler, true);
+  document.addEventListener("click", clickHandler, true);
 
-  observer = new MutationObserver(() => render());
+  observer = new MutationObserver(() => {
+    if (!rendering) scheduleRender();
+  });
 
   observer.observe(document.body, {
     childList: true,
     subtree: true,
     attributes: true,
     attributeFilter: [
-      'aria-selected',
-      'data-selected',
-      'class'
+      "aria-selected",
+      "data-selected",
+      "data-state",
+      "aria-current",
+      "class"
     ]
   });
 
-  const interval = setInterval(render, 1000);
+  const interval = setInterval(tick, 1000);
 
-  window.addEventListener('beforeunload', () => {
+  window.addEventListener("beforeunload", () => {
     pause(active);
     clearInterval(interval);
+    clearTimeout(renderTimer);
+    clearTimeout(closeReset);
     observer?.disconnect();
   }, { once: true });
 
