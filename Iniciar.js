@@ -1,559 +1,468 @@
-
 (() => {
   "use strict";
+  // VITOR CONTROL — versão integrada, sem painel flutuante.
+  const ID = "vitor-control-integrado";
+  const CSS = "vitor-control-integrado-css";
+  if (document.getElementById(ID)) return;
 
-  // VITOR CONTROL — Genesys Cloud
-  const APP_ID = "vitor-control-widget";
-  if (document.getElementById(APP_ID)) return;
-
-  const STORAGE_KEY = "vitorControl.v1";
+  const KEY = "vitorControl.integrado.v2";
   const DAY = new Date().toLocaleDateString("en-CA");
 
-  const freshState = () => ({
-    day: DAY,
-    goal: 45,
-    total: 0,
-    sessions: {},
-    counted: {},
-    shieldEnabled: true
-  });
-
-  function loadState() {
+  const state = (() => {
     try {
-      const saved = JSON.parse(
-        localStorage.getItem(STORAGE_KEY) || "null"
-      );
-      if (!saved || saved.day !== DAY) return freshState();
-      return { ...freshState(), ...saved };
+      const v = JSON.parse(localStorage.getItem(KEY) || "null");
+      return v && v.day === DAY ? v : {
+        day: DAY, goal: 45, total: 0, times: {}, counted: {}
+      };
     } catch {
-      return freshState();
+      return {
+        day: DAY, goal: 45, total: 0, times: {}, counted: {}
+      };
     }
-  }
+  })();
 
-  let state = loadState();
-  let activeKey = null;
-  let activeSince = null;
-  let shieldClicks = 0;
-  let shieldResetTimer = null;
+  const started = new Map();
+  let active = null;
+  let closeClicks = 0;
+  let closeReset = null;
+  let observer = null;
 
-  function save() {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  }
+  const save = () =>
+    localStorage.setItem(KEY, JSON.stringify(state));
 
-  function fmt(seconds) {
-    const n = Math.max(0, Math.floor(seconds));
-    const h = String(Math.floor(n / 3600)).padStart(2, "0");
-    const m = String(Math.floor((n % 3600) / 60)).padStart(2, "0");
-    const s = String(n % 60).padStart(2, "0");
-    return h > "00" ? `${h}:${m}:${s}` : `${m}:${s}`;
-  }
+  const txt = el =>
+    (el?.innerText || el?.textContent || "")
+      .replace(/\s+/g, " ").trim();
 
-  function clockText() {
-    return new Date().toLocaleTimeString("pt-BR", {
-      hour12: false
-    });
-  }
+  const visible = el =>
+    !!(el && (
+      el.offsetWidth ||
+      el.offsetHeight ||
+      el.getClientRects().length
+    ));
 
-  function visible(el) {
-    return !!(
-      el &&
-      (el.offsetWidth || el.offsetHeight || el.getClientRects().length)
-    );
-  }
+  const fmt = n => {
+    n = Math.max(0, Math.floor(n));
+    return `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
+  };
 
-  function findActiveConversation() {
-    const selectors = [
-      '[aria-selected="true"]',
-      '[data-selected="true"]',
-      '[data-state="active"]',
-      '[aria-current="true"]',
-      '.selected',
-      '.active'
-    ];
+  const elapsed = k =>
+    Number(state.times[k] || 0) +
+    (started.has(k) ? (Date.now() - started.get(k)) / 1000 : 0);
 
-    const candidates = [
-      ...document.querySelectorAll(selectors.join(","))
-    ]
-      .filter(visible)
-      .filter(el => {
-        const text = (el.innerText || el.textContent || "").trim();
-        return text.length > 2 && text.length < 1200;
-      });
+  function pause(k) {
+    if (!k || !started.has(k)) return;
 
-    const scored = candidates.map(el => {
-      const text = (el.innerText || el.textContent || "")
-        .trim()
-        .replace(/\s+/g, " ");
+    state.times[k] =
+      Number(state.times[k] || 0) +
+      (Date.now() - started.get(k)) / 1000;
 
-      const rect = el.getBoundingClientRect();
-      let score = 0;
-
-      if (rect.left < window.innerWidth * 0.32) score += 3;
-      if (rect.width > 100 && rect.width < window.innerWidth * 0.5) score += 2;
-      if (/COBRANÇA DIGITAL|CHAMADA|WHATSAPP|CHAT|INTERAÇÃO/i.test(text)) score += 2;
-      if (text.length > 15) score += 1;
-
-      return { el, text, score };
-    }).sort((a, b) => b.score - a.score);
-
-    if (!scored.length) return null;
-
-    const best = scored[0];
-    return `genesys:${best.text.slice(0, 180)}`;
-  }
-
-  function currentElapsed() {
-    if (!activeKey) return 0;
-
-    const stored = state.sessions[activeKey] || 0;
-    const live = activeSince
-      ? (Date.now() - activeSince) / 1000
-      : 0;
-
-    return stored + live;
-  }
-
-  function switchConversation(nextKey) {
-    if (nextKey === activeKey) return;
-
-    if (activeKey && activeSince) {
-      state.sessions[activeKey] =
-        (state.sessions[activeKey] || 0) +
-        (Date.now() - activeSince) / 1000;
-    }
-
-    activeKey = nextKey;
-    activeSince = nextKey ? Date.now() : null;
+    started.delete(k);
     save();
   }
 
-  function tickCounter() {
-    const found = findActiveConversation();
-    switchConversation(found);
+  function switchTo(k) {
+    if (k === active) return;
 
-    if (
-      activeKey &&
-      currentElapsed() >= 60 &&
-      !state.counted[activeKey]
-    ) {
-      state.counted[activeKey] = true;
-      state.total += 1;
-      save();
-      flash("Atendimento contabilizado!");
-    }
+    pause(active);
+    active = k;
 
-    render();
+    if (k) started.set(k, Date.now());
   }
 
-  const style = document.createElement("style");
+  function disconnectButton() {
+    return [
+      ...document.querySelectorAll(
+        'button,[role="button"],input[type="button"],input[type="submit"]'
+      )
+    ].find(el =>
+      visible(el) &&
+      /^(DESCONECTAR|DISCONNECT)$/i.test(txt(el))
+    );
+  }
 
-  style.textContent = `
-    #${APP_ID} {
-      position: fixed;
-      top: 132px;
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 2147483000;
-      background: #17191d;
-      color: #f7f7f7;
-      border: 1px solid #34383f;
-      border-radius: 10px;
-      box-shadow: 0 5px 22px #0006;
-      font: 12px Arial, sans-serif;
-      min-width: 245px;
-      user-select: none;
+  function rows() {
+    const selectors = [
+      '[role="listitem"]',
+      '[role="option"]',
+      '[data-testid*="interaction"]',
+      '[data-testid*="conversation"]',
+      '[class*="conversation-item"]',
+      '[class*="interaction-item"]'
+    ];
+
+    const set = new Set();
+
+    selectors.forEach(s => {
+      document.querySelectorAll(s).forEach(el => {
+        if (visible(el) && txt(el).length > 2) set.add(el);
+      });
+    });
+
+    if (!set.size) {
+      [
+        ...document.querySelectorAll('button,[role="button"],a')
+      ].forEach(el => {
+        const r = el.getBoundingClientRect();
+        const t = txt(el);
+
+        if (
+          visible(el) &&
+          r.left < innerWidth * .35 &&
+          r.width > 100 &&
+          r.height > 28 &&
+          r.height < 220 &&
+          /COBRANÇA DIGITAL|CHAT|CHAMADA|WHATSAPP|INTERAÇÃO/i.test(t)
+        ) {
+          set.add(el);
+        }
+      });
     }
 
-    #${APP_ID} .vc-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 7px 10px;
-      background: #101114;
-      border-radius: 10px 10px 0 0;
-      border-bottom: 2px solid #e3342f;
-      font-weight: 700;
-      letter-spacing: .3px;
+    return [...set].filter(el => !el.closest(`#${ID}`));
+  }
+
+  function keyFor(row, i) {
+    for (const a of [
+      'data-interaction-id',
+      'data-conversation-id',
+      'data-id',
+      'id',
+      'aria-label'
+    ]) {
+      const v = row.getAttribute(a);
+      if (v && v.length > 3) return `${a}:${v}`;
     }
 
-    #${APP_ID} .vc-actions {
-      display: flex;
-      gap: 5px;
+    return `row:${txt(row).slice(0, 180) || i}`;
+  }
+
+  function selected(row) {
+    return row.matches(
+      '[aria-selected="true"],[data-selected="true"],[data-state="active"],[aria-current="true"],.active,.selected'
+    ) || !!row.querySelector(
+      '[aria-selected="true"],[data-selected="true"],[data-state="active"]'
+    );
+  }
+
+  function addIndicators() {
+    if (!document.getElementById('vc-total')) {
+      const el = document.createElement('div');
+      el.id = 'vc-total';
+      el.innerHTML = '<small>ATENDIMENTOS</small><b></b>';
+      document.body.appendChild(el);
     }
 
-    #${APP_ID} button {
-      cursor: pointer;
-      border: 1px solid #4a4f57;
-      background: #25282e;
-      color: #fff;
-      border-radius: 5px;
-      padding: 4px 7px;
-      font-size: 12px;
+    if (!document.getElementById('vc-clock')) {
+      const el = document.createElement('div');
+      el.id = 'vc-clock';
+      el.innerHTML = '<small>HORÁRIO</small><b></b>';
+      document.body.appendChild(el);
     }
+  }
 
-    #${APP_ID} button:hover {
-      background: #383d45;
-    }
+  function addSecurity() {
+    const red = disconnectButton();
 
-    #${APP_ID} .vc-body {
-      padding: 9px 10px;
-      display: grid;
-      gap: 8px;
-    }
+    if (!red || document.getElementById('vc-security')) return;
 
-    #${APP_ID} .vc-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 7px;
-    }
+    const box = document.createElement('span');
+    box.id = 'vc-security';
 
-    #${APP_ID} .vc-box {
-      background: #24272d;
-      border-radius: 6px;
-      padding: 8px;
-    }
+    box.innerHTML = `
+      <button id="vc-lock" title="Proteção de encerramento">🛡</button>
+      <button id="vc-gear" title="Configurações">⚙</button>
 
-    #${APP_ID} .vc-label {
-      color: #aeb4bd;
-      font-size: 10px;
-      margin-bottom: 4px;
-    }
-
-    #${APP_ID} .vc-value {
-      font-size: 20px;
-      font-weight: 700;
-      font-variant-numeric: tabular-nums;
-    }
-
-    #${APP_ID} .vc-green {
-      color: #23d18b;
-    }
-
-    #${APP_ID} .vc-foot {
-      color: #aeb4bd;
-      font-size: 10px;
-      line-height: 1.4;
-    }
-
-    #${APP_ID} .vc-settings {
-      display: none;
-      border-top: 1px solid #3a3e45;
-      padding: 9px 10px;
-      gap: 7px;
-    }
-
-    #${APP_ID} .vc-settings.open {
-      display: grid;
-    }
-
-    #${APP_ID} input {
-      width: 65px;
-      background: #111318;
-      color: #fff;
-      border: 1px solid #555;
-      border-radius: 4px;
-      padding: 5px;
-    }
-
-    #${APP_ID} .vc-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-    }
-
-    #${APP_ID}.minimized .vc-body,
-    #${APP_ID}.minimized .vc-settings {
-      display: none;
-    }
-
-    #${APP_ID} .vc-notice {
-      color: #23d18b;
-      min-height: 12px;
-    }
-  `;
-
-  document.documentElement.appendChild(style);
-
-  const panel = document.createElement("section");
-  panel.id = APP_ID;
-
-  panel.innerHTML = `
-    <div class="vc-head">
-      <span>VITOR CONTROL</span>
-
-      <div class="vc-actions">
-        <button type="button" data-action="shield" title="Alternar proteção">🛡</button>
-        <button type="button" data-action="settings" title="Configurações">⚙</button>
-        <button type="button" data-action="minimize" title="Minimizar">—</button>
-        <button type="button" data-action="close" title="Fechar painel">×</button>
+      <div id="vc-settings">
+        <label for="vc-goal">Meta diária</label>
+        <input id="vc-goal" type="number" min="1" max="9999">
+        <button id="vc-save">Salvar</button>
       </div>
-    </div>
+    `;
 
-    <div class="vc-body">
-      <div class="vc-grid">
-        <div class="vc-box">
-          <div class="vc-label">ATENDIMENTOS</div>
-          <div class="vc-value vc-green" id="vc-total">0/45</div>
-        </div>
-
-        <div class="vc-box">
-          <div class="vc-label">HORÁRIO</div>
-          <div class="vc-value" id="vc-clock">00:00:00</div>
-        </div>
-      </div>
-
-      <div class="vc-box">
-        <div class="vc-label">TEMPO DA INTERAÇÃO SELECIONADA</div>
-        <div class="vc-value" id="vc-timer">00:00</div>
-      </div>
-
-      <div class="vc-row vc-foot">
-        <span id="vc-shield-state">Proteção: ligada</span>
-        <span id="vc-progress">0% da meta</span>
-      </div>
-
-      <div class="vc-notice" id="vc-notice"></div>
-
-      <div class="vc-foot">
-        O contador só registra uma interação após 60 segundos acumulados de visualização.
-      </div>
-    </div>
-
-    <div class="vc-settings" id="vc-settings">
-      <div class="vc-row">
-        <label for="vc-goal-input">Meta diária</label>
-        <input id="vc-goal-input" type="number" min="1" max="9999">
-      </div>
-
-      <div class="vc-row">
-        <label for="vc-total-input">Total realizado</label>
-        <input id="vc-total-input" type="number" min="0" max="99999">
-      </div>
-
-      <div class="vc-row">
-        <button type="button" data-action="save-settings">Salvar configurações</button>
-        <button type="button" data-action="reset">Zerar total</button>
-      </div>
-
-      <div class="vc-foot">
-        Os dados ficam salvos neste navegador. A meta não altera os indicadores oficiais da empresa.
-      </div>
-    </div>
-  `;
-
-  document.body.appendChild(panel);
-
-  let noticeTimer;
-
-  function flash(message) {
-    const el = panel.querySelector("#vc-notice");
-    if (!el) return;
-
-    el.textContent = message;
-    clearTimeout(noticeTimer);
-
-    noticeTimer = setTimeout(() => {
-      el.textContent = "";
-    }, 2500);
+    red.insertAdjacentElement('beforebegin', box);
   }
 
   function render() {
-    const total = panel.querySelector("#vc-total");
-    const clock = panel.querySelector("#vc-clock");
-    const timer = panel.querySelector("#vc-timer");
-    const shield = panel.querySelector("#vc-shield-state");
-    const progress = panel.querySelector("#vc-progress");
+    addIndicators();
+    addSecurity();
 
-    if (!total) return;
+    const total = document.querySelector('#vc-total b');
+    const clock = document.querySelector('#vc-clock b');
 
-    total.textContent = `${state.total}/${state.goal}`;
-    clock.textContent = clockText();
-    timer.textContent = activeKey ? fmt(currentElapsed()) : "00:00";
-
-    shield.textContent =
-      `Proteção: ${state.shieldEnabled ? "ligada" : "desligada"}`;
-
-    const pct = state.goal > 0
-      ? Math.min(100, Math.round(state.total / state.goal * 100))
-      : 0;
-
-    progress.textContent = `${pct}% da meta`;
-  }
-
-  panel.addEventListener("click", (event) => {
-    const button = event.target.closest("button[data-action]");
-    if (!button) return;
-
-    const action = button.dataset.action;
-
-    if (action === "settings") {
-      const settings = panel.querySelector("#vc-settings");
-      settings.classList.toggle("open");
-
-      panel.querySelector("#vc-goal-input").value = state.goal;
-      panel.querySelector("#vc-total-input").value = state.total;
-
-    } else if (action === "shield") {
-      state.shieldEnabled = !state.shieldEnabled;
-      save();
-      render();
-
-    } else if (action === "minimize") {
-      panel.classList.toggle("minimized");
-
-    } else if (action === "close") {
-      if (activeKey && activeSince) {
-        state.sessions[activeKey] =
-          (state.sessions[activeKey] || 0) +
-          (Date.now() - activeSince) / 1000;
-
-        save();
-      }
-
-      panel.remove();
-      style.remove();
-      clearInterval(loop);
-
-    } else if (action === "save-settings") {
-      const goal = Number(
-        panel.querySelector("#vc-goal-input").value
-      );
-
-      const total = Number(
-        panel.querySelector("#vc-total-input").value
-      );
-
-      if (
-        !Number.isInteger(goal) ||
-        goal < 1 ||
-        !Number.isInteger(total) ||
-        total < 0
-      ) {
-        flash("Informe números válidos.");
-        return;
-      }
-
-      state.goal = goal;
-      state.total = total;
-      save();
-      render();
-      flash("Configurações salvas.");
-
-    } else if (action === "reset") {
-      state.total = 0;
-      state.counted = {};
-      state.sessions = {};
-
-      if (activeKey) activeSince = Date.now();
-
-      save();
-      render();
-      flash("Contador zerado.");
+    if (total) {
+      total.textContent = `${state.total}/${state.goal}`;
     }
-  });
 
-  // Proteção de desconexão: dois cliques bloqueados,
-  // terceiro clique liberado. Reinicia após 5 segundos.
-  document.addEventListener("click", (event) => {
-    if (!state.shieldEnabled) return;
+    if (clock) {
+      clock.textContent = new Date().toLocaleTimeString(
+        'pt-BR',
+        { hour12: false }
+      );
+    }
 
-    const target =
-      event.target instanceof Element ? event.target : null;
+    const list = rows();
 
-    const button = target?.closest(
-      "button,[role='button'],input[type='button'],input[type='submit']"
+    const current = list
+      .filter(selected)
+      .sort((a, b) =>
+        a.getBoundingClientRect().width -
+        b.getBoundingClientRect().width
+      )[0] || null;
+
+    switchTo(
+      current ? keyFor(current, list.indexOf(current)) : null
     );
 
-    if (!button || panel.contains(button)) return;
+    if (
+      active &&
+      elapsed(active) >= 60 &&
+      !state.counted[active]
+    ) {
+      state.counted[active] = true;
+      state.total++;
+      save();
+    }
 
-    const label = (
-      button.innerText ||
-      button.textContent ||
-      button.value ||
-      ""
-    ).trim().replace(/\s+/g, " ").toUpperCase();
+    list.forEach((row, i) => {
+      const k = keyFor(row, i);
 
-    if (!/^(DESCONECTAR|DISCONNECT)$/.test(label)) return;
+      let badge = row.querySelector(':scope > .vc-row-timer');
 
-    shieldClicks += 1;
-    clearTimeout(shieldResetTimer);
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = 'vc-row-timer';
+        row.appendChild(badge);
+      }
 
-    shieldResetTimer = setTimeout(() => {
-      shieldClicks = 0;
-    }, 5000);
+      badge.textContent = fmt(elapsed(k));
+      badge.classList.toggle('running', k === active);
 
-    if (shieldClicks < 3) {
-      event.preventDefault();
-      event.stopPropagation();
-      event.stopImmediatePropagation();
+      badge.title = k === active
+        ? 'Atendimento em andamento'
+        : 'Tempo acumulado deste atendimento';
+    });
+  }
 
-      flash(`Desconexão protegida: ${shieldClicks}/3 cliques.`);
+  function styles() {
+    if (document.getElementById(CSS)) return;
+
+    const s = document.createElement('style');
+    s.id = CSS;
+
+    s.textContent = `
+      #vc-total,#vc-clock {
+        position:fixed;
+        top:76px;
+        z-index:2147483000;
+        display:flex;
+        flex-direction:column;
+        gap:2px;
+        padding:5px 9px;
+        background:#17191d;
+        color:#fff;
+        border:1px solid #3b414a;
+        border-bottom:2px solid #e3342f;
+        border-radius:5px;
+        box-shadow:0 2px 8px #0004;
+        font:12px Arial,sans-serif;
+        pointer-events:none;
+        user-select:none
+      }
+
+      #vc-total { left:18px }
+      #vc-clock { left:145px }
+
+      #vc-total small,#vc-clock small {
+        font-size:9px;
+        color:#b9c0ca;
+        letter-spacing:.4px
+      }
+
+      #vc-total b,#vc-clock b {
+        font-size:16px;
+        font-variant-numeric:tabular-nums
+      }
+
+      .vc-row-timer {
+        display:inline-block;
+        margin-left:7px;
+        padding:2px 5px;
+        min-width:38px;
+        text-align:center;
+        border-radius:4px;
+        background:#242a32;
+        color:#d9e0e8;
+        font:11px Arial,sans-serif;
+        font-variant-numeric:tabular-nums;
+        vertical-align:middle
+      }
+
+      .vc-row-timer.running {
+        background:#123d31;
+        color:#35e6a2;
+        font-weight:bold
+      }
+
+      #vc-security {
+        display:inline-flex;
+        position:relative;
+        vertical-align:middle;
+        gap:4px;
+        margin-right:6px
+      }
+
+      #vc-security button {
+        cursor:pointer;
+        border:1px solid #59616c;
+        background:#242a32;
+        color:#fff;
+        border-radius:4px;
+        padding:4px 7px;
+        font-size:13px;
+        line-height:16px
+      }
+
+      #vc-security #vc-lock {
+        border-color:#23b987;
+        color:#45e0a5
+      }
+
+      #vc-settings {
+        display:none;
+        position:absolute;
+        right:0;
+        bottom:calc(100% + 7px);
+        z-index:2147483001;
+        width:190px;
+        padding:10px;
+        background:#17191d;
+        color:#fff;
+        border:1px solid #444b55;
+        border-radius:7px;
+        box-shadow:0 4px 16px #0007;
+        font:12px Arial,sans-serif
+      }
+
+      #vc-settings.open {
+        display:grid;
+        gap:8px
+      }
+
+      #vc-settings input {
+        width:100%;
+        box-sizing:border-box;
+        padding:6px;
+        background:#0f1115;
+        color:#fff;
+        border:1px solid #555;
+        border-radius:4px
+      }
+
+      #vc-settings button {
+        background:#263c35;
+        border-color:#238b68
+      }
+    `;
+
+    document.head.appendChild(s);
+  }
+
+  function clickHandler(e) {
+    const t = e.target instanceof Element ? e.target : null;
+    if (!t) return;
+
+    if (t.closest('#vc-gear')) {
+      const p = document.getElementById('vc-settings');
+      p?.classList.toggle('open');
+
+      const i = document.getElementById('vc-goal');
+      if (i) i.value = state.goal;
+
+      e.preventDefault();
+      e.stopPropagation();
       return;
     }
 
-    shieldClicks = 0;
-    clearTimeout(shieldResetTimer);
-    flash("Encerramento liberado.");
-  }, true);
+    if (t.closest('#vc-save')) {
+      const n = Number(
+        document.getElementById('vc-goal')?.value
+      );
 
-  // Painel arrastável
-  const head = panel.querySelector(".vc-head");
+      if (Number.isInteger(n) && n >= 1 && n <= 9999) {
+        state.goal = n;
+        save();
 
-  let dragging = false;
-  let startX = 0;
-  let startY = 0;
-  let startLeft = 0;
-  let startTop = 0;
+        document.getElementById('vc-settings')
+          ?.classList.remove('open');
 
-  head.style.cursor = "move";
+        render();
+      } else {
+        alert('Informe uma meta válida.');
+      }
 
-  head.addEventListener("pointerdown", (e) => {
-    if (e.target.closest("button")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
 
-    dragging = true;
+    if (t.closest('#vc-lock')) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
 
-    const rect = panel.getBoundingClientRect();
+    const b = t.closest(
+      'button,[role="button"],input[type="button"],input[type="submit"]'
+    );
 
-    startX = e.clientX;
-    startY = e.clientY;
-    startLeft = rect.left;
-    startTop = rect.top;
+    if (
+      !b ||
+      !/^(DESCONECTAR|DISCONNECT)$/i.test(txt(b))
+    ) return;
 
-    panel.style.left = `${rect.left}px`;
-    panel.style.top = `${rect.top}px`;
-    panel.style.transform = "none";
+    closeClicks++;
+    clearTimeout(closeReset);
 
-    head.setPointerCapture(e.pointerId);
-  });
+    closeReset = setTimeout(() => {
+      closeClicks = 0;
+    }, 5000);
 
-  head.addEventListener("pointermove", (e) => {
-    if (!dragging) return;
+    if (closeClicks < 3) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      return;
+    }
 
-    panel.style.left =
-      `${Math.max(0, startLeft + e.clientX - startX)}px`;
+    closeClicks = 0;
+    clearTimeout(closeReset);
+  }
 
-    panel.style.top =
-      `${Math.max(0, startTop + e.clientY - startY)}px`;
-  });
-
-  head.addEventListener("pointerup", () => {
-    dragging = false;
-  });
-
+  styles();
   render();
 
-  const loop = setInterval(tickCounter, 1000);
+  document.addEventListener('click', clickHandler, true);
 
-  window.addEventListener("beforeunload", () => {
-    if (activeKey && activeSince) {
-      state.sessions[activeKey] =
-        (state.sessions[activeKey] || 0) +
-        (Date.now() - activeSince) / 1000;
+  observer = new MutationObserver(() => render());
 
-      save();
-    }
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: [
+      'aria-selected',
+      'data-selected',
+      'class'
+    ]
+  });
+
+  const interval = setInterval(render, 1000);
+
+  window.addEventListener('beforeunload', () => {
+    pause(active);
+    clearInterval(interval);
+    observer?.disconnect();
   }, { once: true });
 
 })();
-
