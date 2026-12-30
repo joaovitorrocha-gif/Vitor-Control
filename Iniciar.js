@@ -1,6 +1,6 @@
 javascript:(()=>{"use strict";
 
-/* VITOR CONTROL v8.0 — PONTUAÇÃO AO ENCERRAR ATENDIMENTO (CHAT + LIGAÇÃO >= 1 MIN) */
+/* VITOR CONTROL v8.1 — PONTUAÇÃO GARANTIDA NO ENCERRAMENTO / DESCONEXÃO */
 
 const ID="vitor-control-integrado";
 const ID_RELOGIO="vitor-control-relogio-box";
@@ -18,7 +18,7 @@ document.querySelectorAll(".vc-badge-card").forEach(el=>el.remove());
 const hoje=()=>new Date().toLocaleDateString("pt-BR");
 
 const dados=(()=>{
-    const padrao={data:hoje(),meta:45,total:0,concluidos:[],posUI:null,posRelogio:null};
+    const padrao={data:hoje(),meta:45,total:0,posUI:null,posRelogio:null};
     try{
         const salvo=JSON.parse(localStorage.getItem(STORAGE));
         if(!salvo)return padrao;
@@ -27,7 +27,6 @@ const dados=(()=>{
                 data:hoje(),
                 meta:salvo.meta||45,
                 total:0,
-                concluidos:[],
                 posUI:salvo.posUI||null,
                 posRelogio:salvo.posRelogio||null
             };
@@ -91,7 +90,7 @@ estilo.textContent=`
  font-weight:700;
  color:#f8fafc;
  letter-spacing:0.3px;
- transition:color 0.3s;
+ transition:color 0.3s, transform 0.2s;
 }
 #${ID} .vc-total.vc-meta-batida{
  color:#22c55e !important;
@@ -604,7 +603,6 @@ ui.querySelector("#vc-salvar").addEventListener("click",()=>{
 ui.querySelector("#vc-zerar").addEventListener("click",()=>{
     if(confirm("Deseja zerar a contagem de atendimentos de hoje?")){
         dados.total=0;
-        dados.concluidos=[];
         cronometros.clear();
         salvar();
         atualizarVisual();
@@ -624,8 +622,7 @@ function lerTempoTexto(texto){
     return (h*3600)+(m*60)+s;
 }
 
-function buscarTempoNativoGenesys(grupo,estaAbertaNoCentro){
-    /* 1. Procura cronômetro nativo dentro do próprio card da ligação */
+function buscarTempoNativoLigacao(grupo,estaAbertaNoCentro){
     const nosGrupo=grupo.querySelectorAll("span,div,time");
     for(const el of nosGrupo){
         if(el.classList.contains("vc-badge-card"))continue;
@@ -635,7 +632,6 @@ function buscarTempoNativoGenesys(grupo,estaAbertaNoCentro){
         }
     }
 
-    /* 2. Se esta interação estiver aberta no painel central, lê o reloginho do cabeçalho (ex: 01:35) */
     if(estaAbertaNoCentro){
         const nosTopo=document.querySelectorAll("span,div,time");
         for(const el of nosTopo){
@@ -653,7 +649,7 @@ function buscarTempoNativoGenesys(grupo,estaAbertaNoCentro){
     return null;
 }
 
-/* DETECÇÃO DE LIGAÇÃO + IDENTIFICAÇÃO DA CONVERSA ABERTA */
+/* DETECÇÃO DE LIGAÇÃO + ESTADO DE DESCONEXÃO / WRAP-UP */
 
 const cronometros=new Map();
 let ultimoInstante=Date.now();
@@ -681,6 +677,14 @@ function detectarLigacaoEstrita(grupo){
         (icone.getAttribute("aria-label")||"")
     ).toLowerCase();
     return /\b(voice|call|phone|outbound)\b/.test(assinatura);
+}
+
+function estaEncerradoOuWrapUp(grupo){
+    /* Detecta quando o card já foi desconectado ou entrou em Resumo / Pós-Atendimento */
+    const txt=(grupo.innerText||"").toLowerCase();
+    const cls=(grupo.className||"").toLowerCase();
+    const cardCls=(grupo.querySelector(".acd-interaction-card-v2")?.className||"").toLowerCase();
+    return /wrap-?up|disconnected|desconectado|resumo|encerrad/i.test(txt+" "+cls+" "+cardCls);
 }
 
 function descobrirClienteAbertoNoCentro(listaGrupos){
@@ -736,13 +740,14 @@ function atualizarBadgeNoCard(grupo,item){
     const tempoFmt=formatarSegundos(item.segundos);
     const iconeVoz=item.isVoz?"📞 ":"";
 
-    /* Verde indica que o atendimento já bateu 1 min e vai pontuar assim que você encerrar! */
-    if(item.segundos>=60||item.qualificado){
+    if(item.pontuado){
+        badge.className="vc-badge-card vc-badge-ok-pausado";
+        badge.textContent=`${iconeVoz}✓+1 ${tempoFmt}`;
+    }else if(item.segundos>=60||item.qualificado){
         badge.className=item.ativo
             ?"vc-badge-card vc-badge-ok-ativo"
             :"vc-badge-card vc-badge-ok-pausado";
         badge.textContent=`${iconeVoz}✓ ${tempoFmt}`;
-        badge.title="Atingiu 1 min! Será contabilizado na meta assim que você encerrar.";
     }else if(item.ativo){
         badge.className="vc-badge-card vc-badge-ativo";
         badge.textContent=`${iconeVoz}⏱ ${tempoFmt}`;
@@ -757,7 +762,6 @@ function processarInteracoes(){
     if(dados.data!==hoje()){
         dados.data=hoje();
         dados.total=0;
-        dados.concluidos=[];
         cronometros.clear();
         salvar();
     }
@@ -769,17 +773,19 @@ function processarInteracoes(){
     const grupos=Array.from(document.querySelectorAll(".interaction-group"));
     const grupoAberto=descobrirClienteAbertoNoCentro(grupos);
     const chavesAtivas=new Set();
+    let houvePontuacao=false;
 
     grupos.forEach((grupo,idx)=>{
         const nomeBruto=grupo.querySelector(".participant-name")?.textContent.trim()||`Cliente_${idx}`;
         const fila=grupo.querySelector(".int-queue")?.textContent.trim()||"";
         const isVoz=detectarLigacaoEstrita(grupo);
+        const encerrado=estaEncerradoOuWrapUp(grupo);
 
         const chave=`${nomeBruto}::${fila}`;
         chavesAtivas.add(chave);
 
         const estaAbertaNoCentro=(grupo===grupoAberto);
-        const estaContando=isVoz?true:estaAbertaNoCentro;
+        const estaContando=!encerrado&&(isVoz?true:estaAbertaNoCentro);
 
         if(!cronometros.has(chave)){
             cronometros.set(chave,{
@@ -787,7 +793,7 @@ function processarInteracoes(){
                 segundos:0,
                 ativo:false,
                 qualificado:false,
-                jaPontuadoHoje:dados.concluidos.includes(chave)
+                pontuado:false
             });
         }
 
@@ -799,7 +805,6 @@ function processarInteracoes(){
             item.segundos+=delta;
         }
 
-        /* Para ligações, lê o timer nativo do Genesys (no card ou no cabeçalho quando você entra nela) */
         if(isVoz){
             const tempoNativo=buscarTempoNativoGenesys(grupo,estaAbertaNoCentro);
             if(tempoNativo!==null&&tempoNativo>=60){
@@ -807,25 +812,26 @@ function processarInteracoes(){
             }
         }
 
-        /* Se atingiu 60s no reloginho do script, também marca como qualificado para pontuar ao encerrar */
         if(item.segundos>=60){
             item.qualificado=true;
+        }
+
+        /* Pontua imediatamente se o card entrou em estado de desconexão / resumo */
+        if(encerrado&&item.qualificado&&!item.pontuado){
+            item.pontuado=true;
+            dados.total++;
+            houvePontuacao=true;
         }
 
         atualizarBadgeNoCard(grupo,item);
     });
 
-    /* PONTUAÇÃO NO ENCERRAMENTO:
-       Quando um atendimento sai da lista lateral (foi encerrado), verifica se estava qualificado (>= 60s) */
-    let houvePontuacao=false;
+    /* Pontua quando o card sai completamente da lista lateral */
     for(const [chave,item] of cronometros.entries()){
         if(!chavesAtivas.has(chave)){
-            if(houvePrimeiraLeitura&&item.qualificado&&!item.jaPontuadoHoje){
-                if(!dados.concluidos.includes(chave)){
-                    dados.concluidos.push(chave);
-                    dados.total++;
-                    houvePontuacao=true;
-                }
+            if(houvePrimeiraLeitura&&item.qualificado&&!item.pontuado){
+                dados.total++;
+                houvePontuacao=true;
             }
             cronometros.delete(chave);
         }
@@ -849,6 +855,14 @@ function atualizarVisual(){
 
     elTotal.textContent=dados.total+"/"+dados.meta;
     elTotal.classList.toggle("vc-meta-batida",dados.total>=dados.meta);
+
+    let qualificadosAguardando=0;
+    for(const item of cronometros.values()){
+        if(item.qualificado&&!item.pontuado)qualificadosAguardando++;
+    }
+    ui.title=qualificadosAguardando>0
+        ?`${qualificadosAguardando} atendimento(s) pronto(s) para somar ao encerrar`
+        :"Contador de atendimentos encerrados";
 
     const pctMeta=Math.min(100,(dados.total/dados.meta)*100);
     elBarra.style.width=pctMeta+"%";
