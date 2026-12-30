@@ -1,12 +1,11 @@
 javascript:(()=>{"use strict";
 
-/* VITOR CONTROL v6.5 — VERDE EQUILIBRADO + REINÍCIO LARANJA SEM DUPLICAR ATENDIMENTO */
+/* VITOR CONTROL v6.7 — DETECÇÃO INFALÍVEL DE LIGAÇÕES + PAINEL EXPANDIDO */
 
 const ID="vitor-control-integrado";
 const ID_RELOGIO="vitor-control-relogio-box";
 const STORAGE="vitor-control-dados-v2";
 
-/* Limpa versão anterior automaticamente caso já esteja rodando */
 if(window.__vcCleanup){
     try{window.__vcCleanup();}catch(e){}
 }
@@ -116,25 +115,6 @@ estilo.textContent=`
  background:#475569;
  color:#fff;
 }
-#${ID} button.vc-btn-ok{
- width:auto;
- padding:0 8px;
- font-size:11px;
- font-weight:600;
- background:#d97706;
- color:#fff;
-}
-#${ID} button.vc-btn-perigo{
- width:auto;
- padding:0 8px;
- font-size:11px;
- font-weight:600;
- background:#991b1b;
- color:#fff;
-}
-#${ID} button.vc-btn-perigo:hover{
- background:#b91c1c;
-}
 #${ID} .vc-barra-bg{
  position:absolute;
  bottom:0;
@@ -151,32 +131,122 @@ estilo.textContent=`
  background:#d97706;
  transition:width 0.3s ease, background 0.3s ease;
 }
+
+/* PAINEL DE CONFIGURAÇÃO EXPANDIDO */
 #${ID} .vc-config{
  display:none;
  position:absolute;
- top:44px;
+ top:46px;
  left:0;
+ width:235px;
+ box-sizing:border-box;
  background:rgba(24,28,36,0.98);
- border:1px solid rgba(148,163,184,0.28);
- border-radius:8px;
- padding:8px 10px;
- box-shadow:0 6px 18px rgba(0,0,0,0.45);
- align-items:center;
- gap:6px;
+ border:1px solid rgba(148,163,184,0.32);
+ border-radius:10px;
+ padding:12px 14px;
+ box-shadow:0 10px 26px rgba(0,0,0,0.55);
+ flex-direction:column;
+ gap:10px;
  font-size:12px;
- white-space:nowrap;
+ cursor:default;
+}
+#${ID} .vc-cfg-header{
+ display:flex;
+ align-items:center;
+ justify-content:space-between;
+ font-size:11px;
+ font-weight:700;
+ letter-spacing:0.6px;
+ color:#94a3b8;
+ border-bottom:1px solid rgba(148,163,184,0.18);
+ padding-bottom:6px;
+}
+#${ID} .vc-cfg-fechar{
+ width:20px !important;
+ height:20px !important;
+ font-size:11px !important;
+ background:transparent !important;
+ color:#94a3b8 !important;
+}
+#${ID} .vc-cfg-fechar:hover{
+ background:rgba(51,65,85,0.7) !important;
+ color:#fff !important;
+}
+#${ID} .vc-cfg-grupo{
+ display:flex;
+ align-items:center;
+ justify-content:space-between;
+ gap:8px;
+}
+#${ID} .vc-cfg-label{
+ color:#e2e8f0;
+ font-weight:600;
+ font-size:12px;
+}
+#${ID} .vc-cfg-controle{
+ display:flex;
+ align-items:center;
+ gap:4px;
 }
 #${ID} input{
- width:48px;
- height:24px;
+ width:56px;
+ height:28px;
  box-sizing:border-box;
  background:#0f172a;
  color:#fff;
  border:1px solid #475569;
- border-radius:4px;
+ border-radius:5px;
  padding:0 6px;
+ font-size:13px;
+ font-weight:700;
+ text-align:center;
+}
+#${ID} input:focus{
+ outline:none;
+ border-color:#d97706;
+}
+#${ID} button.vc-btn-ajuste{
+ width:26px;
+ height:28px;
+ font-size:13px;
+ font-weight:700;
+ background:#334155;
+ color:#f8fafc;
+}
+#${ID} .vc-cfg-acoes{
+ display:flex;
+ align-items:center;
+ justify-content:space-between;
+ gap:8px;
+ margin-top:2px;
+ padding-top:8px;
+ border-top:1px solid rgba(148,163,184,0.18);
+}
+#${ID} button.vc-btn-salvar-tudo{
+ flex:1;
+ width:auto;
+ height:28px;
+ padding:0 12px;
  font-size:12px;
+ font-weight:700;
+ background:#d97706;
+ color:#fff;
+}
+#${ID} button.vc-btn-salvar-tudo:hover{
+ background:#b45309;
+}
+#${ID} button.vc-btn-perigo{
+ width:auto;
+ height:28px;
+ padding:0 10px;
+ font-size:11px;
  font-weight:600;
+ background:rgba(153,27,27,0.85);
+ color:#fecaca;
+}
+#${ID} button.vc-btn-perigo:hover{
+ background:#b91c1c;
+ color:#fff;
 }
 
 /* ETIQUETA INDIVIDUAL COM CORES EQUILIBRADAS */
@@ -193,25 +263,21 @@ estilo.textContent=`
  box-shadow:0 1px 3px rgba(0,0,0,0.22) !important;
  transition:background 0.25s, color 0.25s, border-color 0.25s !important;
 }
-/* Laranja âmbar suave antes de 1 minuto (ativo) */
 .vc-badge-ativo{
  background:#2b1e12 !important;
  color:#f59e0b !important;
  border:1px solid rgba(217,119,6,0.55) !important;
 }
-/* Cinza discreto antes de 1 minuto (pausado) */
 .vc-badge-pausado{
  background:#1e2229 !important;
  color:#94a3b8 !important;
  border:1px solid rgba(100,116,139,0.4) !important;
 }
-/* Verde esmeralda equilibrado (nítido, mas sem ser neon) após 1 minuto (ativo) */
 .vc-badge-ok-ativo{
  background:#0b281c !important;
  color:#22c55e !important;
  border:1px solid rgba(34,197,94,0.6) !important;
 }
-/* Verde esmeralda médio quando pausado após 1 minuto */
 .vc-badge-ok-pausado{
  background:#0f261d !important;
  color:#4ade80 !important;
@@ -237,7 +303,7 @@ estilo.textContent=`
 
 document.head.appendChild(estilo);
 
-/* MÓDULO 1: CONTADOR LIMPO + ENGRENAGEM */
+/* MÓDULO 1: CONTADOR LIMPO + PAINEL DE CONFIGURAÇÃO EXPANDIDO */
 
 const ui=document.createElement("div");
 ui.id=ID;
@@ -250,10 +316,28 @@ ui.innerHTML=`
   <div class="vc-barra-fill" id="vc-barra"></div>
  </div>
  <div class="vc-config" id="vc-config">
-  <span>Meta:</span>
-  <input id="vc-meta" type="number" min="1">
-  <button type="button" id="vc-salvar" class="vc-btn-ok">OK</button>
-  <button type="button" id="vc-zerar" class="vc-btn-perigo" title="Zerar contagem de hoje">Zerar</button>
+  <div class="vc-cfg-header">
+   <span>AJUSTES DO DIA</span>
+   <button type="button" id="vc-fechar-cfg" class="vc-cfg-fechar" title="Fechar">✕</button>
+  </div>
+  <div class="vc-cfg-grupo">
+   <span class="vc-cfg-label">Realizados:</span>
+   <div class="vc-cfg-controle">
+    <button type="button" id="vc-menos-total" class="vc-btn-ajuste" title="Diminuir 1">-1</button>
+    <input id="vc-input-total" type="number" min="0">
+    <button type="button" id="vc-mais-total" class="vc-btn-ajuste" title="Adicionar 1">+1</button>
+   </div>
+  </div>
+  <div class="vc-cfg-grupo">
+   <span class="vc-cfg-label">Meta diária:</span>
+   <div class="vc-cfg-controle">
+    <input id="vc-meta" type="number" min="1" style="width:84px;">
+   </div>
+  </div>
+  <div class="vc-cfg-acoes">
+   <button type="button" id="vc-zerar" class="vc-btn-perigo" title="Zerar contagem de hoje">Zerar dia</button>
+   <button type="button" id="vc-salvar" class="vc-btn-salvar-tudo">Salvar</button>
+  </div>
  </div>
 `;
 if(dados.posUI){
@@ -416,7 +500,7 @@ function tornarArrastavel(elemento,chavePosicao){
     let inicioX=0,inicioY=0,posX=0,posY=0;
 
     elemento.addEventListener("pointerdown",e=>{
-        if(e.target.closest("button,input"))return;
+        if(e.target.closest("button,input,.vc-config"))return;
 
         arrastando=true;
         const r=elemento.getBoundingClientRect();
@@ -457,25 +541,64 @@ function tornarArrastavel(elemento,chavePosicao){
 tornarArrastavel(ui,"posUI");
 tornarArrastavel(uiRelogio,"posRelogio");
 
-/* CONFIGURAÇÕES FLUTUANTES */
+/* LÓGICA DO PAINEL DE CONFIGURAÇÃO EXPANDIDO */
 
 const configuracao=ui.querySelector("#vc-config");
+const inputTotal=ui.querySelector("#vc-input-total");
+const inputMeta=ui.querySelector("#vc-meta");
+
+function abrirConfiguracoes(){
+    inputTotal.value=dados.total;
+    inputMeta.value=dados.meta;
+    configuracao.style.display="flex";
+
+    const rect=configuracao.getBoundingClientRect();
+    if(rect.right>window.innerWidth-10){
+        configuracao.style.left="auto";
+        configuracao.style.right="0";
+    }else{
+        configuracao.style.left="0";
+        configuracao.style.right="auto";
+    }
+}
 
 ui.querySelector("#vc-engrenagem").addEventListener("click",()=>{
     const aberto=configuracao.style.display==="flex";
-    configuracao.style.display=aberto?"none":"flex";
-    ui.querySelector("#vc-meta").value=dados.meta;
+    if(aberto){
+        configuracao.style.display="none";
+    }else{
+        abrirConfiguracoes();
+    }
+});
+
+ui.querySelector("#vc-fechar-cfg").addEventListener("click",()=>{
+    configuracao.style.display="none";
+});
+
+ui.querySelector("#vc-menos-total").addEventListener("click",()=>{
+    const atual=Math.max(0,(Number(inputTotal.value)||0)-1);
+    inputTotal.value=atual;
+});
+
+ui.querySelector("#vc-mais-total").addEventListener("click",()=>{
+    const atual=(Number(inputTotal.value)||0)+1;
+    inputTotal.value=atual;
 });
 
 ui.querySelector("#vc-salvar").addEventListener("click",()=>{
-    const meta=Number(ui.querySelector("#vc-meta").value);
+    const novoTotal=Math.floor(Number(inputTotal.value));
+    const novaMeta=Math.floor(Number(inputMeta.value));
 
-    if(Number.isInteger(meta)&&meta>0){
-        dados.meta=meta;
-        salvar();
-        atualizarVisual();
-        configuracao.style.display="none";
+    if(!Number.isNaN(novoTotal)&&novoTotal>=0){
+        dados.total=novoTotal;
     }
+    if(!Number.isNaN(novaMeta)&&novaMeta>0){
+        dados.meta=novaMeta;
+    }
+
+    salvar();
+    atualizarVisual();
+    configuracao.style.display="none";
 });
 
 ui.querySelector("#vc-zerar").addEventListener("click",()=>{
@@ -489,7 +612,7 @@ ui.querySelector("#vc-zerar").addEventListener("click",()=>{
     }
 });
 
-/* LEITURA OPCIONAL DO TIMER DA LIGAÇÃO NO GENESYS */
+/* LEITURA DO TIMER NATIVO DA LIGAÇÃO NO GENESYS */
 
 function lerTempoTexto(texto){
     if(!texto)return null;
@@ -502,7 +625,7 @@ function lerTempoTexto(texto){
 }
 
 function buscarTimerLigacaoNoGrupo(grupo){
-    const nos=grupo.querySelectorAll("span,div,time");
+    const nos=grupo.querySelectorAll("span,div,time,p,strong");
     for(const el of nos){
         if(el.classList.contains("vc-badge-card"))continue;
         if(el.children.length===0){
@@ -513,7 +636,39 @@ function buscarTimerLigacaoNoGrupo(grupo){
     return null;
 }
 
-/* CONTROLE INDIVIDUAL DAS INTERAÇÕES (ZERA VISUALMENTE NO F5, MAS NÃO DUPLICA PONTO) */
+/* DETECÇÃO AMPLIADA DE LIGAÇÃO (ÍCONE, ATRIBUTOS OU TIMER ATIVO NO CARD LATERAL) */
+
+function detectarLigacao(grupo){
+    /* 1. Verifica todas as tags, atributos (icon-name, name, aria-label, title, class) e SVGs */
+    const todosNos=[grupo,...Array.from(grupo.querySelectorAll("*"))];
+    for(const el of todosNos){
+        if(el.classList?.contains("vc-badge-card"))continue;
+        const assinatura=(
+            (typeof el.className==="string"?el.className:"")+" "+
+            (el.getAttribute?.("icon-name")||"")+" "+
+            (el.getAttribute?.("name")||"")+" "+
+            (el.getAttribute?.("aria-label")||"")+" "+
+            (el.getAttribute?.("title")||"")+" "+
+            (el.getAttribute?.("data-interaction-type")||"")+" "+
+            (el.getAttribute?.("href")||"")+" "+
+            (el.getAttribute?.("xlink:href")||"")
+        ).toLowerCase();
+
+        if(/\b(voice|call|phone|outbound|inbound-call|chamada|ligacao|ligação|telefone)\b/.test(assinatura)){
+            return true;
+        }
+    }
+
+    /* 2. No Genesys, ligações na lista lateral exibem um cronômetro MM:SS ativo dentro do card
+          (enquanto chats exibem apenas "agora", "4 min", "12 min"). Se houver timer nativo, é ligação! */
+    if(buscarTimerLigacaoNoGrupo(grupo)!==null){
+        return true;
+    }
+
+    return false;
+}
+
+/* CONTROLE INDIVIDUAL DAS INTERAÇÕES */
 
 const cronometros=new Map();
 let ultimoInstante=Date.now();
@@ -569,15 +724,6 @@ function descobrirClienteAbertoNoCentro(listaGrupos){
     return null;
 }
 
-function detectarLigacao(grupo){
-    const iconeEl=grupo.querySelector(".interaction-type-icon-v2, [class*='interaction-type-icon']");
-    const classesIcone=iconeEl?.className||"";
-    const ariaLabels=Array.from(grupo.querySelectorAll("[aria-label],[title]"))
-        .map(el=>(el.getAttribute("aria-label")||"")+" "+(el.getAttribute("title")||""))
-        .join(" ");
-    return /voice|call|phone|chamada|ligação|ligacao/i.test(classesIcone+" "+ariaLabels);
-}
-
 function atualizarBadgeNoCard(grupo,item){
     if(getComputedStyle(grupo).position==="static"){
         grupo.style.position="relative";
@@ -593,8 +739,6 @@ function atualizarBadgeNoCard(grupo,item){
     const tempoFmt=formatarSegundos(item.segundos);
     const iconeVoz=item.isVoz?"📞 ":"";
 
-    /* Só fica verde depois que o relógio atual da sessão atingir 60s;
-       antes disso, mesmo se já tiver sido contabilizado antes do F5, fica laranja/pausado */
     if(item.segundos>=60){
         badge.className=item.ativo
             ?"vc-badge-card vc-badge-ok-ativo"
@@ -638,7 +782,6 @@ function processarInteracoes(){
         const estaContando=isVoz?true:(grupo===grupoAberto);
 
         if(!cronometros.has(chave)){
-            /* Inicia visualmente do zero após F5, mas já marca se foi contabilizado antes */
             cronometros.set(chave,{
                 nome:nomeBruto,
                 isVoz,
