@@ -1,6 +1,6 @@
 javascript:(()=>{"use strict";
 
-/* VITOR CONTROL v6.3 — AUTO-UPDATE + TRAVA SHADOW DOM + CORES SUAVES */
+/* VITOR CONTROL v6.5 — VERDE EQUILIBRADO + REINÍCIO LARANJA SEM DUPLICAR ATENDIMENTO */
 
 const ID="vitor-control-integrado";
 const ID_RELOGIO="vitor-control-relogio-box";
@@ -19,12 +19,19 @@ document.querySelectorAll(".vc-badge-card").forEach(el=>el.remove());
 const hoje=()=>new Date().toLocaleDateString("pt-BR");
 
 const dados=(()=>{
-    const padrao={data:hoje(),meta:45,total:0,concluidos:[]};
+    const padrao={data:hoje(),meta:45,total:0,concluidos:[],posUI:null,posRelogio:null};
     try{
         const salvo=JSON.parse(localStorage.getItem(STORAGE));
         if(!salvo)return padrao;
         if(salvo.data!==hoje()){
-            return {data:hoje(),meta:salvo.meta||45,total:0,concluidos:[]};
+            return {
+                data:hoje(),
+                meta:salvo.meta||45,
+                total:0,
+                concluidos:[],
+                posUI:salvo.posUI||null,
+                posRelogio:salvo.posRelogio||null
+            };
         }
         return {...padrao,...salvo};
     }catch{
@@ -88,7 +95,7 @@ estilo.textContent=`
  transition:color 0.3s;
 }
 #${ID} .vc-total.vc-meta-batida{
- color:#6ee7b7 !important;
+ color:#22c55e !important;
 }
 #${ID} button{
  background:rgba(51,65,85,0.85);
@@ -172,7 +179,7 @@ estilo.textContent=`
  font-weight:600;
 }
 
-/* ETIQUETA INDIVIDUAL COM CORES SUAVES E CONFORTÁVEIS */
+/* ETIQUETA INDIVIDUAL COM CORES EQUILIBRADAS */
 .vc-badge-card{
  position:absolute !important;
  top:6px !important;
@@ -183,14 +190,14 @@ estilo.textContent=`
  padding:2px 7px !important;
  border-radius:5px !important;
  pointer-events:none !important;
- box-shadow:0 1px 3px rgba(0,0,0,0.2) !important;
+ box-shadow:0 1px 3px rgba(0,0,0,0.22) !important;
  transition:background 0.25s, color 0.25s, border-color 0.25s !important;
 }
 /* Laranja âmbar suave antes de 1 minuto (ativo) */
 .vc-badge-ativo{
  background:#2b1e12 !important;
  color:#f59e0b !important;
- border:1px solid rgba(217,119,6,0.5) !important;
+ border:1px solid rgba(217,119,6,0.55) !important;
 }
 /* Cinza discreto antes de 1 minuto (pausado) */
 .vc-badge-pausado{
@@ -198,17 +205,17 @@ estilo.textContent=`
  color:#94a3b8 !important;
  border:1px solid rgba(100,116,139,0.4) !important;
 }
-/* Verde sálvia fosco (sem brilho incandescente) após 1 minuto (ativo) */
+/* Verde esmeralda equilibrado (nítido, mas sem ser neon) após 1 minuto (ativo) */
 .vc-badge-ok-ativo{
- background:#10261f !important;
- color:#5bb998 !important;
- border:1px solid rgba(52,148,114,0.45) !important;
+ background:#0b281c !important;
+ color:#22c55e !important;
+ border:1px solid rgba(34,197,94,0.6) !important;
 }
-/* Verde musgo bem sereno após 1 minuto (pausado) */
+/* Verde esmeralda médio quando pausado após 1 minuto */
 .vc-badge-ok-pausado{
- background:#14231e !important;
- color:#6fa38e !important;
- border:1px solid rgba(52,115,92,0.35) !important;
+ background:#0f261d !important;
+ color:#4ade80 !important;
+ border:1px solid rgba(34,197,94,0.35) !important;
 }
 
 /* AVISO FLUTUANTE DA TRAVA DE 3 CLIQUES NO BOTÃO VERMELHO */
@@ -249,6 +256,10 @@ ui.innerHTML=`
   <button type="button" id="vc-zerar" class="vc-btn-perigo" title="Zerar contagem de hoje">Zerar</button>
  </div>
 `;
+if(dados.posUI){
+    ui.style.left=dados.posUI.left;
+    ui.style.top=dados.posUI.top;
+}
 
 document.body.appendChild(ui);
 
@@ -257,6 +268,10 @@ document.body.appendChild(ui);
 const uiRelogio=document.createElement("div");
 uiRelogio.id=ID_RELOGIO;
 uiRelogio.textContent="00:00:00";
+if(dados.posRelogio){
+    uiRelogio.style.left=dados.posRelogio.left;
+    uiRelogio.style.top=dados.posRelogio.top;
+}
 
 document.body.appendChild(uiRelogio);
 
@@ -303,7 +318,6 @@ function detectarBotaoEncerrarChat(evento){
         const r=no.getBoundingClientRect?.();
         if(!r||r.width===0||r.height===0)continue;
 
-        /* Deve estar na região superior do painel da conversa (cabeçalho do chat) */
         if(r.top<40||r.top>175||r.left<210)continue;
 
         if(elementoEhVermelho(no)){
@@ -356,13 +370,11 @@ function mostrarFeedbackTrava(btn,passo){
 }
 
 function interceptarAcaoEncerrar(e){
-    /* Se acabou de liberar no 3º clique, deixa passar todos os eventos desse clique */
     if(Date.now()<liberadoAte)return;
 
     const btn=detectarBotaoEncerrarChat(e);
     if(!btn)return;
 
-    /* Contabiliza o passo apenas no evento principal (pointerdown ou click se não houve pointerdown) */
     if(e.type==="pointerdown"||(e.type==="click"&&!window.PointerEvent)){
         if(ultimoBotaoAlvo!==btn){
             cliquesEncerrar=0;
@@ -373,7 +385,6 @@ function interceptarAcaoEncerrar(e){
         clearTimeout(timerResetTrava);
 
         if(cliquesEncerrar>=3){
-            /* 3º clique: destrava por 400ms para o clique completo passar ao Genesys */
             cliquesEncerrar=0;
             ultimoBotaoAlvo=null;
             avisoTrava.style.display="none";
@@ -390,7 +401,6 @@ function interceptarAcaoEncerrar(e){
         },3000);
     }
 
-    /* Bloqueia pointerdown, mousedown, pointerup, mouseup e click enquanto estiver travado */
     e.preventDefault();
     e.stopPropagation();
     e.stopImmediatePropagation();
@@ -399,9 +409,9 @@ function interceptarAcaoEncerrar(e){
 const eventosBloqueio=["pointerdown","mousedown","pointerup","mouseup","click"];
 eventosBloqueio.forEach(ev=>document.addEventListener(ev,interceptarAcaoEncerrar,true));
 
-/* ARRASTAR INDEPENDENTE */
+/* ARRASTAR INDEPENDENTE E SALVAR POSIÇÃO */
 
-function tornarArrastavel(elemento){
+function tornarArrastavel(elemento,chavePosicao){
     let arrastando=false;
     let inicioX=0,inicioY=0,posX=0,posY=0;
 
@@ -433,12 +443,19 @@ function tornarArrastavel(elemento){
         elemento.style.right="auto";
     });
 
-    elemento.addEventListener("pointerup",()=>arrastando=false);
-    elemento.addEventListener("pointercancel",()=>arrastando=false);
+    const finalizarArraste=()=>{
+        if(!arrastando)return;
+        arrastando=false;
+        dados[chavePosicao]={left:elemento.style.left,top:elemento.style.top};
+        salvar();
+    };
+
+    elemento.addEventListener("pointerup",finalizarArraste);
+    elemento.addEventListener("pointercancel",finalizarArraste);
 }
 
-tornarArrastavel(ui);
-tornarArrastavel(uiRelogio);
+tornarArrastavel(ui,"posUI");
+tornarArrastavel(uiRelogio,"posRelogio");
 
 /* CONFIGURAÇÕES FLUTUANTES */
 
@@ -496,7 +513,7 @@ function buscarTimerLigacaoNoGrupo(grupo){
     return null;
 }
 
-/* CONTROLE INDIVIDUAL DAS INTERAÇÕES */
+/* CONTROLE INDIVIDUAL DAS INTERAÇÕES (ZERA VISUALMENTE NO F5, MAS NÃO DUPLICA PONTO) */
 
 const cronometros=new Map();
 let ultimoInstante=Date.now();
@@ -576,7 +593,9 @@ function atualizarBadgeNoCard(grupo,item){
     const tempoFmt=formatarSegundos(item.segundos);
     const iconeVoz=item.isVoz?"📞 ":"";
 
-    if(item.contabilizado){
+    /* Só fica verde depois que o relógio atual da sessão atingir 60s;
+       antes disso, mesmo se já tiver sido contabilizado antes do F5, fica laranja/pausado */
+    if(item.segundos>=60){
         badge.className=item.ativo
             ?"vc-badge-card vc-badge-ok-ativo"
             :"vc-badge-card vc-badge-ok-pausado";
@@ -619,6 +638,7 @@ function processarInteracoes(){
         const estaContando=isVoz?true:(grupo===grupoAberto);
 
         if(!cronometros.has(chave)){
+            /* Inicia visualmente do zero após F5, mas já marca se foi contabilizado antes */
             cronometros.set(chave,{
                 nome:nomeBruto,
                 isVoz,
@@ -674,7 +694,7 @@ function atualizarVisual(){
 
     const pctMeta=Math.min(100,(dados.total/dados.meta)*100);
     elBarra.style.width=pctMeta+"%";
-    elBarra.style.background=dados.total>=dados.meta?"#5bb998":"#d97706";
+    elBarra.style.background=dados.total>=dados.meta?"#22c55e":"#d97706";
 
     uiRelogio.textContent=
         new Date().toLocaleTimeString("pt-BR",{hour12:false});
