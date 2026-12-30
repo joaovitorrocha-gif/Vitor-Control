@@ -1,6 +1,6 @@
 javascript:(()=>{"use strict";
 
-/* VITOR CONTROL v5.2 — ATENDIMENTOS + ENGRENAGEM E RELÓGIO SEPARADOS */
+/* VITOR CONTROL v6.0 — WIDGETS PADRONIZADOS + CHATS POR FOCO + LIGAÇÕES CONTÍNUAS */
 
 const ID="vitor-control-integrado";
 const ID_RELOGIO="vitor-control-relogio-box";
@@ -39,84 +39,98 @@ estilo.textContent=`
 #${ID}, #${ID_RELOGIO}{
  position:fixed;
  z-index:999999;
- background:#1e2229;
- color:#f1f5f9;
- border:1px solid #475569;
+ height:38px;
+ box-sizing:border-box;
+ background:rgba(24,28,36,0.96);
+ color:#f8fafc;
+ border:1px solid rgba(148,163,184,0.28);
  border-radius:8px;
- font:12px "Segoe UI",Arial,sans-serif;
- box-shadow:0 4px 14px rgba(0,0,0,0.45);
+ font:600 16px "Segoe UI",system-ui,-apple-system,sans-serif;
+ font-variant-numeric:tabular-nums;
+ box-shadow:0 4px 14px rgba(0,0,0,0.35);
  user-select:none;
  cursor:move;
+ display:flex;
+ align-items:center;
+ justify-content:center;
+ padding:0 12px;
 }
 #${ID}{
  top:10px;
- left:40%;
- padding:7px 11px;
+ left:41%;
+ min-width:112px;
+ flex-direction:column;
+ overflow:visible;
 }
 #${ID_RELOGIO}{
  top:10px;
- left:51%;
- padding:7px 12px;
- display:flex;
- flex-direction:column;
- align-items:center;
- justify-content:center;
+ left:50%;
+ min-width:104px;
+ letter-spacing:0.5px;
 }
 #${ID} .vc-linha{
  display:flex;
  align-items:center;
  justify-content:space-between;
+ width:100%;
  gap:10px;
 }
-#${ID} .vc-titulo, #${ID_RELOGIO} .vc-titulo{
- font-size:9px;
- letter-spacing:0.6px;
- color:#94a3b8;
- font-weight:700;
-}
 #${ID} .vc-total{
- font-size:18px;
+ font-size:16px;
  font-weight:700;
- color:#fff;
- line-height:1.1;
+ color:#f8fafc;
+ letter-spacing:0.3px;
  transition:color 0.3s;
 }
 #${ID} .vc-total.vc-meta-batida{
  color:#4ade80;
 }
-#${ID_RELOGIO} .vc-relogio{
- font-size:16px;
- font-weight:700;
- color:#f8fafc;
- font-variant-numeric:tabular-nums;
- margin-top:1px;
-}
 #${ID} button{
- background:#334155;
- color:#fff;
+ background:rgba(51,65,85,0.85);
+ color:#cbd5e1;
  border:0;
  border-radius:5px;
- padding:5px 7px;
+ width:24px;
+ height:24px;
+ padding:0;
+ display:flex;
+ align-items:center;
+ justify-content:center;
  cursor:pointer;
  font-size:12px;
- line-height:1;
- transition:background 0.2s;
+ transition:background 0.2s, color 0.2s;
 }
 #${ID} button:hover{
  background:#475569;
+ color:#fff;
+}
+#${ID} button.vc-btn-ok{
+ width:auto;
+ padding:0 8px;
+ font-size:11px;
+ font-weight:600;
+ background:#0284c7;
+ color:#fff;
 }
 #${ID} button.vc-btn-perigo{
- background:#7f1d1d;
+ width:auto;
+ padding:0 8px;
+ font-size:11px;
+ font-weight:600;
+ background:#991b1b;
+ color:#fff;
 }
 #${ID} button.vc-btn-perigo:hover{
- background:#991b1b;
+ background:#b91c1c;
 }
 #${ID} .vc-barra-bg{
- width:100%;
- height:3px;
- background:#334155;
+ position:absolute;
+ bottom:0;
+ left:6px;
+ right:6px;
+ height:2px;
+ background:rgba(51,65,85,0.7);
  border-radius:2px;
- margin-top:6px;
  overflow:hidden;
 }
 #${ID} .vc-barra-fill{
@@ -127,20 +141,30 @@ estilo.textContent=`
 }
 #${ID} .vc-config{
  display:none;
- margin-top:8px;
- padding-top:8px;
- border-top:1px solid #334155;
+ position:absolute;
+ top:44px;
+ left:0;
+ background:rgba(24,28,36,0.98);
+ border:1px solid rgba(148,163,184,0.28);
+ border-radius:8px;
+ padding:8px 10px;
+ box-shadow:0 6px 18px rgba(0,0,0,0.45);
  align-items:center;
- justify-content:space-between;
  gap:6px;
+ font-size:12px;
+ white-space:nowrap;
 }
 #${ID} input{
  width:48px;
+ height:24px;
+ box-sizing:border-box;
  background:#0f172a;
  color:#fff;
  border:1px solid #475569;
  border-radius:4px;
- padding:3px 5px;
+ padding:0 6px;
+ font-size:12px;
+ font-weight:600;
 }
 
 /* ETIQUETA INDIVIDUAL INJETADA EM CADA CONVERSA/INTERAÇÃO */
@@ -180,44 +204,37 @@ estilo.textContent=`
 
 document.head.appendChild(estilo);
 
-/* MÓDULO 1: PAINEL DE ATENDIMENTOS + ENGRENAGEM AO LADO */
+/* MÓDULO 1: CONTADOR LIMPO + ENGRENAGEM */
 
 const ui=document.createElement("div");
 ui.id=ID;
 ui.innerHTML=`
  <div class="vc-linha">
-  <div>
-   <div class="vc-titulo">ATENDIMENTOS</div>
-   <div class="vc-total" id="vc-total">0/45</div>
-  </div>
+  <span class="vc-total" id="vc-total">0/45</span>
   <button type="button" id="vc-engrenagem" title="Configurações">⚙</button>
  </div>
  <div class="vc-barra-bg">
   <div class="vc-barra-fill" id="vc-barra"></div>
  </div>
  <div class="vc-config" id="vc-config">
-  <div>
-   Meta: <input id="vc-meta" type="number" min="1">
-   <button type="button" id="vc-salvar">OK</button>
-  </div>
+  <span>Meta:</span>
+  <input id="vc-meta" type="number" min="1">
+  <button type="button" id="vc-salvar" class="vc-btn-ok">OK</button>
   <button type="button" id="vc-zerar" class="vc-btn-perigo" title="Zerar contagem de hoje">Zerar</button>
  </div>
 `;
 
 document.body.appendChild(ui);
 
-/* MÓDULO 2: RELÓGIO DE HORÁRIO SEPARADO */
+/* MÓDULO 2: RELÓGIO PADRONIZADO (MESMA ALTURA E ESTILO) */
 
 const uiRelogio=document.createElement("div");
 uiRelogio.id=ID_RELOGIO;
-uiRelogio.innerHTML=`
- <div class="vc-titulo">HORÁRIO</div>
- <div class="vc-relogio" id="vc-relogio">00:00:00</div>
-`;
+uiRelogio.textContent="00:00:00";
 
 document.body.appendChild(uiRelogio);
 
-/* ARRASTAR INDEPENDENTE PARA CADA CAIXINHA */
+/* ARRASTAR INDEPENDENTE */
 
 function tornarArrastavel(elemento){
     let arrastando=false;
@@ -258,7 +275,7 @@ function tornarArrastavel(elemento){
 tornarArrastavel(ui);
 tornarArrastavel(uiRelogio);
 
-/* CONFIGURAÇÕES */
+/* CONFIGURAÇÕES FLUTUANTES */
 
 const configuracao=ui.querySelector("#vc-config");
 
@@ -289,6 +306,30 @@ ui.querySelector("#vc-zerar").addEventListener("click",()=>{
         configuracao.style.display="none";
     }
 });
+
+/* LEITURA OPCIONAL DO TIMER DA LIGAÇÃO NO GENESYS */
+
+function lerTempoTexto(texto){
+    if(!texto)return null;
+    const match=texto.trim().match(/^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})$/);
+    if(!match)return null;
+    const h=Number(match[1]||0);
+    const m=Number(match[2]||0);
+    const s=Number(match[3]||0);
+    return (h*3600)+(m*60)+s;
+}
+
+function buscarTimerLigacaoNoGrupo(grupo){
+    const nos=grupo.querySelectorAll("span,div,time");
+    for(const el of nos){
+        if(el.classList.contains("vc-badge-card"))continue;
+        if(el.children.length===0){
+            const seg=lerTempoTexto(el.textContent);
+            if(seg!==null)return seg;
+        }
+    }
+    return null;
+}
 
 /* CONTROLE INDIVIDUAL DAS INTERAÇÕES */
 
@@ -346,6 +387,15 @@ function descobrirClienteAbertoNoCentro(listaGrupos){
     return null;
 }
 
+function detectarLigacao(grupo){
+    const iconeEl=grupo.querySelector(".interaction-type-icon-v2, [class*='interaction-type-icon']");
+    const classesIcone=iconeEl?.className||"";
+    const ariaLabels=Array.from(grupo.querySelectorAll("[aria-label],[title]"))
+        .map(el=>(el.getAttribute("aria-label")||"")+" "+(el.getAttribute("title")||""))
+        .join(" ");
+    return /voice|call|phone|chamada|ligação|ligacao/i.test(classesIcone+" "+ariaLabels);
+}
+
 function atualizarBadgeNoCard(grupo,item){
     if(getComputedStyle(grupo).position==="static"){
         grupo.style.position="relative";
@@ -396,12 +446,12 @@ function processarInteracoes(){
     grupos.forEach((grupo,idx)=>{
         const nomeBruto=grupo.querySelector(".participant-name")?.textContent.trim()||`Cliente ${idx+1}`;
         const fila=grupo.querySelector(".int-queue")?.textContent.trim()||"";
-        const isVoz=/voice|call|phone/i.test(grupo.innerHTML);
+        const isVoz=detectarLigacao(grupo);
 
         const chave=`${nomeBruto}::${fila}`;
         chavesAtivas.add(chave);
 
-        const estaDentro=(grupo===grupoAberto);
+        const estaContando=isVoz?true:(grupo===grupoAberto);
 
         if(!cronometros.has(chave)){
             cronometros.set(chave,{
@@ -414,10 +464,18 @@ function processarInteracoes(){
         }
 
         const item=cronometros.get(chave);
-        item.ativo=estaDentro;
+        item.isVoz=isVoz;
+        item.ativo=estaContando;
 
         if(item.ativo){
             item.segundos+=delta;
+
+            if(isVoz){
+                const tempoLigacao=buscarTimerLigacaoNoGrupo(grupo);
+                if(tempoLigacao!==null){
+                    item.segundos=Math.max(item.segundos,tempoLigacao);
+                }
+            }
 
             if(item.segundos>=60&&!item.contabilizado){
                 item.contabilizado=true;
@@ -439,7 +497,7 @@ function processarInteracoes(){
     }
 }
 
-/* ATUALIZAÇÃO DOS DOIS PAINÉIS */
+/* ATUALIZAÇÃO DOS DOIS WIDGETS */
 
 function atualizarVisual(){
 
@@ -449,12 +507,11 @@ function atualizarVisual(){
     elTotal.textContent=dados.total+"/"+dados.meta;
     elTotal.classList.toggle("vc-meta-batida",dados.total>=dados.meta);
 
-    /* A barrinha de baixo agora mostra o progresso da sua meta diária! */
     const pctMeta=Math.min(100,(dados.total/dados.meta)*100);
     elBarra.style.width=pctMeta+"%";
     elBarra.style.background=dados.total>=dados.meta?"#4ade80":"#38bdf8";
 
-    uiRelogio.querySelector("#vc-relogio").textContent=
+    uiRelogio.textContent=
         new Date().toLocaleTimeString("pt-BR",{hour12:false});
 }
 
