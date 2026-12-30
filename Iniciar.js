@@ -1,6 +1,6 @@
 javascript:(()=>{"use strict";
 
-/* VITOR CONTROL v6.8 — CONTA APENAS A INTERAÇÃO ABERTA + PAINEL EXPANDIDO + CORES SUAVES */
+/* VITOR CONTROL v6.9 — CHAVES ISOLADAS (FIM DA CONTAGEM DUPLICADA EM CLIENTE ANÔNIMO) */
 
 const ID="vitor-control-integrado";
 const ID_RELOGIO="vitor-control-relogio-box";
@@ -322,4 +322,341 @@ ui.innerHTML=`
   </div>
   <div class="vc-cfg-grupo">
    <span class="vc-cfg-label">Realizados:</span>
-   <div class
+   <div class="vc-cfg-controle">
+    <button type="button" id="vc-menos-total" class="vc-btn-ajuste" title="Diminuir 1">-1</button>
+    <input id="vc-input-total" type="number" min="0">
+    <button type="button" id="vc-mais-total" class="vc-btn-ajuste" title="Adicionar 1">+1</button>
+   </div>
+  </div>
+  <div class="vc-cfg-grupo">
+   <span class="vc-cfg-label">Meta diária:</span>
+   <div class="vc-cfg-controle">
+    <input id="vc-meta" type="number" min="1" style="width:84px;">
+   </div>
+  </div>
+  <div class="vc-cfg-acoes">
+   <button type="button" id="vc-zerar" class="vc-btn-perigo" title="Zerar contagem de hoje">Zerar dia</button>
+   <button type="button" id="vc-salvar" class="vc-btn-salvar-tudo">Salvar</button>
+  </div>
+ </div>
+`;
+if(dados.posUI){
+    ui.style.left=dados.posUI.left;
+    ui.style.top=dados.posUI.top;
+}
+
+document.body.appendChild(ui);
+
+/* MÓDULO 2: RELÓGIO PADRONIZADO */
+
+const uiRelogio=document.createElement("div");
+uiRelogio.id=ID_RELOGIO;
+uiRelogio.textContent="00:00:00";
+if(dados.posRelogio){
+    uiRelogio.style.left=dados.posRelogio.left;
+    uiRelogio.style.top=dados.posRelogio.top;
+}
+
+document.body.appendChild(uiRelogio);
+
+/* AVISO VISUAL DA TRAVA DE SEGURANÇA */
+
+const avisoTrava=document.createElement("div");
+avisoTrava.id="vc-trava-aviso";
+document.body.appendChild(avisoTrava);
+
+/* TRAVA DE 3 CLIQUES COM SUPORTE A SHADOW DOM E POINTERDOWN/CLICK */
+
+let cliquesEncerrar=0;
+let timerResetTrava=null;
+let ultimoBotaoAlvo=null;
+let liberadoAte=0;
+
+function elementoEhVermelho(el){
+    if(!el||el.nodeType!==1)return false;
+    const bg=getComputedStyle(el).backgroundColor||"";
+    const rgb=bg.match(/\d+/g);
+    if(rgb&&rgb.length>=3){
+        const r=Number(rgb[0]),g=Number(rgb[1]),b=Number(rgb[2]);
+        const alpha=rgb[3]!==undefined?Number(rgb[3]):1;
+        if(alpha>0.2&&r>165&&g<95&&b<95)return true;
+    }
+    return false;
+}
+
+function detectarBotaoEncerrarChat(evento){
+    const caminho=typeof evento.composedPath==="function"?evento.composedPath():[evento.target];
+
+    for(const no of caminho){
+        if(!no||no.nodeType!==1)continue;
+        if(no.id===ID||no.id===ID_RELOGIO)return null;
+    }
+
+    let candidatoBtn=null;
+    let temCorVermelha=false;
+    let textoAtributos="";
+
+    for(const no of caminho){
+        if(!no||no.nodeType!==1)continue;
+
+        const r=no.getBoundingClientRect?.();
+        if(!r||r.width===0||r.height===0)continue;
+
+        if(r.top<40||r.top>175||r.left<210)continue;
+
+        if(elementoEhVermelho(no)){
+            temCorVermelha=true;
+        }
+
+        const tag=(no.tagName||"").toLowerCase();
+        const role=no.getAttribute?.("role")||"";
+        if(tag==="button"||tag==="gux-button"||role==="button"||no.classList?.contains("btn")){
+            if(r.width<=90&&r.height<=60){
+                candidatoBtn=no;
+            }
+        }
+
+        textoAtributos+=" "+(
+            (no.getAttribute?.("aria-label")||"")+" "+
+            (no.getAttribute?.("title")||"")+" "+
+            (no.getAttribute?.("data-testid")||"")+" "+
+            (no.getAttribute?.("accent")||"")+" "+
+            (typeof no.className==="string"?no.className:"")
+        ).toLowerCase();
+    }
+
+    if(!candidatoBtn)return null;
+
+    const ehDisconnect=/disconnect|desconectar|encerrar|end-chat|end-interaction|danger|destructive/i.test(textoAtributos);
+    const ehChamadaVoz=/voice|call|phone|ligacao|ligação|chamada/i.test(textoAtributos);
+
+    if((temCorVermelha||ehDisconnect)&&!ehChamadaVoz){
+        return candidatoBtn;
+    }
+    return null;
+}
+
+function mostrarFeedbackTrava(btn,passo){
+    const r=btn.getBoundingClientRect();
+    avisoTrava.style.display="block";
+    avisoTrava.style.left=Math.max(8,r.left-35)+"px";
+    avisoTrava.style.top=(r.bottom+6)+"px";
+
+    if(passo===1){
+        avisoTrava.style.color="#f59e0b";
+        avisoTrava.style.borderColor="rgba(217,119,6,0.6)";
+        avisoTrava.textContent="🔒 1/3 — Clique +2x para encerrar";
+    }else if(passo===2){
+        avisoTrava.style.color="#f87171";
+        avisoTrava.style.borderColor="rgba(239,68,68,0.6)";
+        avisoTrava.textContent="⚠️ 2/3 — Último clique encerra!";
+    }
+}
+
+function interceptarAcaoEncerrar(e){
+    if(Date.now()<liberadoAte)return;
+
+    const btn=detectarBotaoEncerrarChat(e);
+    if(!btn)return;
+
+    if(e.type==="pointerdown"||(e.type==="click"&&!window.PointerEvent)){
+        if(ultimoBotaoAlvo!==btn){
+            cliquesEncerrar=0;
+            ultimoBotaoAlvo=btn;
+        }
+
+        cliquesEncerrar++;
+        clearTimeout(timerResetTrava);
+
+        if(cliquesEncerrar>=3){
+            cliquesEncerrar=0;
+            ultimoBotaoAlvo=null;
+            avisoTrava.style.display="none";
+            liberadoAte=Date.now()+400;
+            return;
+        }
+
+        mostrarFeedbackTrava(btn,cliquesEncerrar);
+
+        timerResetTrava=setTimeout(()=>{
+            cliquesEncerrar=0;
+            ultimoBotaoAlvo=null;
+            avisoTrava.style.display="none";
+        },3000);
+    }
+
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+}
+
+const eventosBloqueio=["pointerdown","mousedown","pointerup","mouseup","click"];
+eventosBloqueio.forEach(ev=>document.addEventListener(ev,interceptarAcaoEncerrar,true));
+
+/* ARRASTAR INDEPENDENTE E SALVAR POSIÇÃO */
+
+function tornarArrastavel(elemento,chavePosicao){
+    let arrastando=false;
+    let inicioX=0,inicioY=0,posX=0,posY=0;
+
+    elemento.addEventListener("pointerdown",e=>{
+        if(e.target.closest("button,input,.vc-config"))return;
+
+        arrastando=true;
+        const r=elemento.getBoundingClientRect();
+
+        inicioX=e.clientX;
+        inicioY=e.clientY;
+        posX=r.left;
+        posY=r.top;
+
+        elemento.setPointerCapture(e.pointerId);
+    });
+
+    elemento.addEventListener("pointermove",e=>{
+        if(!arrastando)return;
+
+        const maxX=window.innerWidth-elemento.offsetWidth;
+        const maxY=window.innerHeight-elemento.offsetHeight;
+
+        const novoX=Math.min(Math.max(0,posX+e.clientX-inicioX),Math.max(0,maxX));
+        const novoY=Math.min(Math.max(0,posY+e.clientY-inicioY),Math.max(0,maxY));
+
+        elemento.style.left=novoX+"px";
+        elemento.style.top=novoY+"px";
+        elemento.style.right="auto";
+    });
+
+    const finalizarArraste=()=>{
+        if(!arrastando)return;
+        arrastando=false;
+        dados[chavePosicao]={left:elemento.style.left,top:elemento.style.top};
+        salvar();
+    };
+
+    elemento.addEventListener("pointerup",finalizarArraste);
+    elemento.addEventListener("pointercancel",finalizarArraste);
+}
+
+tornarArrastavel(ui,"posUI");
+tornarArrastavel(uiRelogio,"posRelogio");
+
+/* LÓGICA DO PAINEL DE CONFIGURAÇÃO EXPANDIDO */
+
+const configuracao=ui.querySelector("#vc-config");
+const inputTotal=ui.querySelector("#vc-input-total");
+const inputMeta=ui.querySelector("#vc-meta");
+
+function abrirConfiguracoes(){
+    inputTotal.value=dados.total;
+    inputMeta.value=dados.meta;
+    configuracao.style.display="flex";
+
+    const rect=configuracao.getBoundingClientRect();
+    if(rect.right>window.innerWidth-10){
+        configuracao.style.left="auto";
+        configuracao.style.right="0";
+    }else{
+        configuracao.style.left="0";
+        configuracao.style.right="auto";
+    }
+}
+
+ui.querySelector("#vc-engrenagem").addEventListener("click",()=>{
+    const aberto=configuracao.style.display==="flex";
+    if(aberto){
+        configuracao.style.display="none";
+    }else{
+        abrirConfiguracoes();
+    }
+});
+
+ui.querySelector("#vc-fechar-cfg").addEventListener("click",()=>{
+    configuracao.style.display="none";
+});
+
+ui.querySelector("#vc-menos-total").addEventListener("click",()=>{
+    const atual=Math.max(0,(Number(inputTotal.value)||0)-1);
+    inputTotal.value=atual;
+});
+
+ui.querySelector("#vc-mais-total").addEventListener("click",()=>{
+    const atual=(Number(inputTotal.value)||0)+1;
+    inputTotal.value=atual;
+});
+
+ui.querySelector("#vc-salvar").addEventListener("click",()=>{
+    const novoTotal=Math.floor(Number(inputTotal.value));
+    const novaMeta=Math.floor(Number(inputMeta.value));
+
+    if(!Number.isNaN(novoTotal)&&novoTotal>=0){
+        dados.total=novoTotal;
+    }
+    if(!Number.isNaN(novaMeta)&&novaMeta>0){
+        dados.meta=novaMeta;
+    }
+
+    salvar();
+    atualizarVisual();
+    configuracao.style.display="none";
+});
+
+ui.querySelector("#vc-zerar").addEventListener("click",()=>{
+    if(confirm("Deseja zerar a contagem de atendimentos de hoje?")){
+        dados.total=0;
+        dados.concluidos=[];
+        cronometros.clear();
+        salvar();
+        atualizarVisual();
+        configuracao.style.display="none";
+    }
+});
+
+/* LEITURA DO TIMER NATIVO QUANDO A INTERAÇÃO ESTÁ ABERTA NO CENTRO */
+
+function lerTempoTexto(texto){
+    if(!texto)return null;
+    const match=texto.trim().match(/^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})$/);
+    if(!match)return null;
+    const h=Number(match[1]||0);
+    const m=Number(match[2]||0);
+    const s=Number(match[3]||0);
+    return (h*3600)+(m*60)+s;
+}
+
+function buscarTimerLigacaoNoCentro(){
+    const nosTopo=document.querySelectorAll("span,div,time");
+    for(const el of nosTopo){
+        if(el.closest("#"+ID)||el.closest("#"+ID_RELOGIO)||el.closest(".interaction-group"))continue;
+        if(el.children.length===0){
+            const rect=el.getBoundingClientRect();
+            if(rect.top>45&&rect.top<165&&rect.left>230&&rect.left<600){
+                const seg=lerTempoTexto(el.textContent);
+                if(seg!==null)return seg;
+            }
+        }
+    }
+    return null;
+}
+
+function detectarLigacao(grupo){
+    const iconeEl=grupo.querySelector(".interaction-type-icon-v2, [class*='interaction-type-icon']");
+    const classesIcone=iconeEl?.className||"";
+    const ariaLabels=Array.from(grupo.querySelectorAll("[aria-label],[title],[icon-name]"))
+        .map(el=>(el.getAttribute("aria-label")||"")+" "+(el.getAttribute("title")||"")+" "+(el.getAttribute("icon-name")||""))
+        .join(" ");
+    return /voice|call|phone|chamada|ligação|ligacao/i.test(classesIcone+" "+ariaLabels);
+}
+
+/* CONTROLE INDIVIDUAL DAS INTERAÇÕES COM CHAVE ÚNICA GARANTIDA */
+
+const cronometros=new Map();
+let ultimoInstante=Date.now();
+let seqId=0;
+
+function formatarSegundos(totalSeg){
+    const s=Math.floor(totalSeg);
+    const hrs=Math.floor(s/3600);
+    const mins=Math.floor((s%3600)/60);
+    const secs=s%60;
+    const pad=n=>String(
