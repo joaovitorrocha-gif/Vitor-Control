@@ -1,6 +1,6 @@
 javascript:(()=>{"use strict";
 
-/* VITOR CONTROL v3.5 — RELÓGIO INDEPENDENTE EM CADA CONVERSA */
+/* VITOR CONTROL v4.0 — CRONÔMETRO ATIVO POR FOCO NA INTERAÇÃO */
 
 const ID="vitor-control-integrado";
 const STORAGE="vitor-control-dados-v2";
@@ -147,17 +147,27 @@ estilo.textContent=`
  border-radius:5px;
  pointer-events:none;
  box-shadow:0 1px 4px rgba(0,0,0,0.25);
- transition:background 0.3s, color 0.3s;
+ transition:background 0.2s, color 0.2s, border-color 0.2s;
 }
-.vc-badge-pendente{
+.vc-badge-ativo{
  background:#0f172a;
  color:#38bdf8;
  border:1px solid #38bdf8;
 }
-.vc-badge-ok{
+.vc-badge-pausado{
+ background:#1e293b;
+ color:#94a3b8;
+ border:1px solid #475569;
+}
+.vc-badge-ok-ativo{
  background:#052e16;
  color:#4ade80;
  border:1px solid #22c55e;
+}
+.vc-badge-ok-pausado{
+ background:#0f291e;
+ color:#86efac;
+ border:1px solid #166534;
 }
 `;
 
@@ -171,7 +181,7 @@ ui.innerHTML=`
    <div class="vc-titulo">ATENDIMENTOS</div>
    <span class="vc-total" id="vc-total">0/45</span>
   </div>
-  <span class="vc-status-atual" id="vc-atual" title="Interação selecionada">--</span>
+  <span class="vc-status-atual" id="vc-atual" title="Tempo ativo na interação selecionada">--</span>
   <span class="vc-relogio" id="vc-relogio">00:00:00</span>
   <button type="button" id="vc-engrenagem" title="Configurações">⚙</button>
  </div>
@@ -257,47 +267,7 @@ ui.querySelector("#vc-zerar").addEventListener("click",()=>{
     }
 });
 
-/* LEITURA DO RELÓGIO NATIVO DO GENESYS (ex: "2:39") */
-
-function lerTempoTexto(texto){
-    if(!texto)return null;
-    const match=texto.trim().match(/^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})$/);
-    if(!match)return null;
-    const h=Number(match[1]||0);
-    const m=Number(match[2]||0);
-    const s=Number(match[3]||0);
-    return (h*3600)+(m*60)+s;
-}
-
-function buscarTempoGenesys(card,grupo,selecionado){
-    /* 1. Procura timer dentro do card ou do grupo da lateral */
-    const nosCard=(grupo||card).querySelectorAll("span,div,time");
-    for(const el of nosCard){
-        if(el.classList.contains("vc-badge-card"))continue;
-        if(el.children.length===0){
-            const seg=lerTempoTexto(el.textContent);
-            if(seg!==null)return seg;
-        }
-    }
-
-    /* 2. Se for a conversa ativa no centro, lê o relógio principal do cabeçalho (ex: 2:39) */
-    if(selecionado){
-        const nosTopo=document.querySelectorAll("span,div,time");
-        for(const el of nosTopo){
-            if(el.closest("#"+ID)||el.classList.contains("vc-badge-card"))continue;
-            if(el.children.length===0){
-                const rect=el.getBoundingClientRect();
-                if(rect.top>45&&rect.top<165&&rect.left>240&&rect.left<600){
-                    const seg=lerTempoTexto(el.textContent);
-                    if(seg!==null)return seg;
-                }
-            }
-        }
-    }
-    return null;
-}
-
-/* CONTROLE INDEPENDENTE DE CADA INTERAÇÃO */
+/* CONTROLE INDEPENDENTE COM PAUSA AO SAIR E RETOMADA AO ENTRAR */
 
 const cronometros=new Map();
 let ultimoInstante=Date.now();
@@ -337,7 +307,6 @@ function identificar(card){
 }
 
 function atualizarBadgeNoCard(grupo,card,item){
-    /* Garante que o container do grupo tenha position:relative para o relógio ficar no canto */
     const alvo=grupo||card;
     if(getComputedStyle(alvo).position==="static"){
         alvo.style.position="relative";
@@ -354,14 +323,22 @@ function atualizarBadgeNoCard(grupo,card,item){
     const iconeVoz=item.isVoz?"📞 ":"";
 
     if(item.contabilizado){
-        badge.className="vc-badge-card vc-badge-ok";
+        badge.className=item.ativo
+            ?"vc-badge-card vc-badge-ok-ativo"
+            :"vc-badge-card vc-badge-ok-pausado";
         badge.textContent=`${iconeVoz}✓ ${tempoFmt}`;
-        badge.title="Contabilizado na meta! Relógio continua rodando.";
-    }else{
+        badge.title=item.ativo
+            ?"Contabilizado! Contando tempo ativo..."
+            :"Contabilizado! Pausado fora da interação.";
+    }else if(item.ativo){
         const falta=Math.max(0,60-Math.floor(item.segundos));
-        badge.className="vc-badge-card vc-badge-pendente";
+        badge.className="vc-badge-card vc-badge-ativo";
         badge.textContent=`${iconeVoz}⏱ ${tempoFmt}`;
-        badge.title=`Faltam ${falta}s para completar 1 minuto`;
+        badge.title=`Rodando (faltam ${falta}s para contabilizar)`;
+    }else{
+        badge.className="vc-badge-card vc-badge-pausado";
+        badge.textContent=`${iconeVoz}⏸ ${tempoFmt}`;
+        badge.title="Pausado (clique na conversa para retomar)";
     }
 }
 
@@ -379,7 +356,13 @@ function processarInteracoes(){
     const delta=Math.max(0,Math.min(2,(agora-ultimoInstante)/1000));
     ultimoInstante=agora;
 
-    /* Varre todas as interações na lista lateral (chats, ligações, e-mails) */
+    /* Identifica qual card está selecionado no momento */
+    const cardSelecionado=document.querySelector(
+        ".interaction-group.is-selected .acd-interaction-card-v2.is-selected"
+    )||document.querySelector(
+        ".interaction-group.is-selected .acd-interaction-card-v2"
+    );
+
     const cards=Array.from(document.querySelectorAll(".interaction-group .acd-interaction-card-v2"));
     const chavesAtivas=new Set();
 
@@ -390,47 +373,41 @@ function processarInteracoes(){
         const {chave,nome,isVoz,grupo}=info;
         chavesAtivas.add(chave);
 
-        const selecionado=card.classList.contains("is-selected")||
-            (grupo&&grupo.classList.contains("is-selected"));
+        const estaDentro=(card===cardSelecionado);
 
         if(!cronometros.has(chave)){
             cronometros.set(chave,{
                 nome,
                 isVoz,
                 segundos:0,
-                selecionado:false,
+                ativo:false,
                 contabilizado:dados.concluidos.includes(chave)
             });
         }
 
         const item=cronometros.get(chave);
         item.nome=nome;
-        item.selecionado=Boolean(selecionado);
+        item.ativo=estaDentro;
 
-        /* Sincroniza com o relógio oficial do Genesys quando visível */
-        const tempoGenesys=buscarTempoGenesys(card,grupo,item.selecionado);
-
-        if(tempoGenesys!==null){
-            item.segundos=Math.max(item.segundos+delta,tempoGenesys);
-        }else{
+        /* SÓ SOMA TEMPO SE VOCÊ ESTIVER DENTRO DA INTERAÇÃO */
+        if(item.ativo){
             item.segundos+=delta;
-        }
 
-        /* Contabiliza 1x ao completar 60s, mas o relógio continua contando sem parar */
-        if(item.segundos>=60&&!item.contabilizado){
-            item.contabilizado=true;
-            if(!dados.concluidos.includes(chave)){
-                dados.concluidos.push(chave);
-                dados.total++;
-                salvar();
+            /* Ao completar 60s ativos, pontua 1x e continua correndo livremente */
+            if(item.segundos>=60&&!item.contabilizado){
+                item.contabilizado=true;
+                if(!dados.concluidos.includes(chave)){
+                    dados.concluidos.push(chave);
+                    dados.total++;
+                    salvar();
+                }
             }
         }
 
-        /* Renderiza o reloginho independente direto no card desse cliente */
         atualizarBadgeNoCard(grupo,card,item);
     }
 
-    /* Limpa da memória interações que já foram encerradas */
+    /* Limpa interações encerradas */
     for(const chave of cronometros.keys()){
         if(!chavesAtivas.has(chave)){
             cronometros.delete(chave);
@@ -451,13 +428,10 @@ function atualizarVisual(){
 
     let destaque=null;
     for(const item of cronometros.values()){
-        if(item.selecionado){
+        if(item.ativo){
             destaque=item;
             break;
         }
-    }
-    if(!destaque&&cronometros.size>0){
-        destaque=cronometros.values().next().value;
     }
 
     if(destaque){
