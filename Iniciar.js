@@ -1,6 +1,6 @@
 javascript:(()=>{"use strict";
 
-/* VITOR CONTROL v7.3 — CHATS POR FOCO + LIGAÇÕES CONTÍNUAS + PAINEL EXPANDIDO */
+/* VITOR CONTROL v8.0 — PONTUAÇÃO AO ENCERRAR ATENDIMENTO (CHAT + LIGAÇÃO >= 1 MIN) */
 
 const ID="vitor-control-integrado";
 const ID_RELOGIO="vitor-control-relogio-box";
@@ -612,10 +612,52 @@ ui.querySelector("#vc-zerar").addEventListener("click",()=>{
     }
 });
 
-/* DETECÇÃO DE LIGAÇÃO SEM FALSO POSITIVO + IDENTIFICAÇÃO DA CONVERSA ABERTA */
+/* LEITURA DO TIMER NATIVO DO GENESYS PARA LIGAÇÕES */
+
+function lerTempoTexto(texto){
+    if(!texto)return null;
+    const match=texto.trim().match(/^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})$/);
+    if(!match)return null;
+    const h=Number(match[1]||0);
+    const m=Number(match[2]||0);
+    const s=Number(match[3]||0);
+    return (h*3600)+(m*60)+s;
+}
+
+function buscarTempoNativoGenesys(grupo,estaAbertaNoCentro){
+    /* 1. Procura cronômetro nativo dentro do próprio card da ligação */
+    const nosGrupo=grupo.querySelectorAll("span,div,time");
+    for(const el of nosGrupo){
+        if(el.classList.contains("vc-badge-card"))continue;
+        if(el.children.length===0){
+            const seg=lerTempoTexto(el.textContent);
+            if(seg!==null)return seg;
+        }
+    }
+
+    /* 2. Se esta interação estiver aberta no painel central, lê o reloginho do cabeçalho (ex: 01:35) */
+    if(estaAbertaNoCentro){
+        const nosTopo=document.querySelectorAll("span,div,time");
+        for(const el of nosTopo){
+            if(el.closest("#"+ID)||el.closest("#"+ID_RELOGIO)||el.closest(".interaction-group"))continue;
+            if(el.children.length===0){
+                const rect=el.getBoundingClientRect();
+                if(rect.top>45&&rect.top<165&&rect.left>230&&rect.left<600){
+                    const seg=lerTempoTexto(el.textContent);
+                    if(seg!==null)return seg;
+                }
+            }
+        }
+    }
+
+    return null;
+}
+
+/* DETECÇÃO DE LIGAÇÃO + IDENTIFICAÇÃO DA CONVERSA ABERTA */
 
 const cronometros=new Map();
 let ultimoInstante=Date.now();
+let houvePrimeiraLeitura=false;
 
 function formatarSegundos(totalSeg){
     const s=Math.floor(totalSeg);
@@ -631,7 +673,6 @@ function normalizar(txt){
 }
 
 function detectarLigacaoEstrita(grupo){
-    /* Verifica SOMENTE o ícone principal de tipo de interação (nunca innerHTML) */
     const icone=grupo.querySelector(".interaction-type-icon-v2, [class*='interaction-type-icon'], gux-icon");
     if(!icone)return false;
     const assinatura=(
@@ -650,7 +691,6 @@ function descobrirClienteAbertoNoCentro(listaGrupos){
 
     if(candidatos.length===0)return null;
 
-    /* 1. Se exatamente 1 grupo tem .is-selected, usa ele */
     const marcados=candidatos.filter(c=>
         c.grupo.classList.contains("is-selected")||
         c.grupo.querySelector(".is-selected")!==null
@@ -659,7 +699,6 @@ function descobrirClienteAbertoNoCentro(listaGrupos){
         return marcados[0].grupo;
     }
 
-    /* 2. Fallback: lê o título da conversa aberta no cabeçalho central */
     const elementosTopo=document.querySelectorAll("span,div,h1,h2,h3,a");
     for(const el of elementosTopo){
         if(el.closest("#"+ID)||el.closest("#"+ID_RELOGIO)||el.closest(".interaction-group"))continue;
@@ -697,11 +736,13 @@ function atualizarBadgeNoCard(grupo,item){
     const tempoFmt=formatarSegundos(item.segundos);
     const iconeVoz=item.isVoz?"📞 ":"";
 
-    if(item.segundos>=60){
+    /* Verde indica que o atendimento já bateu 1 min e vai pontuar assim que você encerrar! */
+    if(item.segundos>=60||item.qualificado){
         badge.className=item.ativo
             ?"vc-badge-card vc-badge-ok-ativo"
             :"vc-badge-card vc-badge-ok-pausado";
         badge.textContent=`${iconeVoz}✓ ${tempoFmt}`;
+        badge.title="Atingiu 1 min! Será contabilizado na meta assim que você encerrar.";
     }else if(item.ativo){
         badge.className="vc-badge-card vc-badge-ativo";
         badge.textContent=`${iconeVoz}⏱ ${tempoFmt}`;
@@ -737,16 +778,16 @@ function processarInteracoes(){
         const chave=`${nomeBruto}::${fila}`;
         chavesAtivas.add(chave);
 
-        /* Ligação conta continuamente enquanto estiver ativa na fila;
-           Chat conta APENAS quando estiver aberto no centro */
-        const estaContando=isVoz?true:(grupo===grupoAberto);
+        const estaAbertaNoCentro=(grupo===grupoAberto);
+        const estaContando=isVoz?true:estaAbertaNoCentro;
 
         if(!cronometros.has(chave)){
             cronometros.set(chave,{
                 isVoz,
                 segundos:0,
                 ativo:false,
-                contabilizado:dados.concluidos.includes(chave)
+                qualificado:false,
+                jaPontuadoHoje:dados.concluidos.includes(chave)
             });
         }
 
@@ -756,24 +797,46 @@ function processarInteracoes(){
 
         if(item.ativo){
             item.segundos+=delta;
+        }
 
-            if(item.segundos>=60&&!item.contabilizado){
-                item.contabilizado=true;
-                if(!dados.concluidos.includes(chave)){
-                    dados.concluidos.push(chave);
-                    dados.total++;
-                    salvar();
-                }
+        /* Para ligações, lê o timer nativo do Genesys (no card ou no cabeçalho quando você entra nela) */
+        if(isVoz){
+            const tempoNativo=buscarTempoNativoGenesys(grupo,estaAbertaNoCentro);
+            if(tempoNativo!==null&&tempoNativo>=60){
+                item.qualificado=true;
             }
+        }
+
+        /* Se atingiu 60s no reloginho do script, também marca como qualificado para pontuar ao encerrar */
+        if(item.segundos>=60){
+            item.qualificado=true;
         }
 
         atualizarBadgeNoCard(grupo,item);
     });
 
-    for(const chave of cronometros.keys()){
+    /* PONTUAÇÃO NO ENCERRAMENTO:
+       Quando um atendimento sai da lista lateral (foi encerrado), verifica se estava qualificado (>= 60s) */
+    let houvePontuacao=false;
+    for(const [chave,item] of cronometros.entries()){
         if(!chavesAtivas.has(chave)){
+            if(houvePrimeiraLeitura&&item.qualificado&&!item.jaPontuadoHoje){
+                if(!dados.concluidos.includes(chave)){
+                    dados.concluidos.push(chave);
+                    dados.total++;
+                    houvePontuacao=true;
+                }
+            }
             cronometros.delete(chave);
         }
+    }
+
+    if(houvePontuacao){
+        salvar();
+    }
+
+    if(grupos.length>0||!houvePrimeiraLeitura){
+        houvePrimeiraLeitura=true;
     }
 }
 
