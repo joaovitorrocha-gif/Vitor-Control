@@ -1,6 +1,6 @@
 javascript:(()=>{"use strict";
 
-/* VITOR CONTROL v2.1 — INTEGRAÇÃO GENESYS */
+/* VITOR CONTROL v3.0 — CONTADORES INDEPENDENTES + TIMER GENESYS */
 
 const ID="vitor-control-integrado";
 const STORAGE="vitor-control-dados-v2";
@@ -38,28 +38,28 @@ estilo.textContent=`
 #${ID}{
  position:fixed;
  z-index:999999;
- top:12px;
- right:300px;
+ top:10px;
+ left:43%;
  background:#1e2229;
  color:#f1f5f9;
  border:1px solid #475569;
  border-radius:8px;
- padding:8px 12px;
+ padding:7px 11px;
  font:12px "Segoe UI",Arial,sans-serif;
- box-shadow:0 4px 12px rgba(0,0,0,0.35);
+ box-shadow:0 4px 14px rgba(0,0,0,0.45);
  user-select:none;
  cursor:move;
- min-width:210px;
+ min-width:235px;
 }
 #${ID} .vc-linha{
  display:flex;
  align-items:center;
  justify-content:space-between;
- gap:10px;
+ gap:8px;
 }
 #${ID} .vc-titulo{
- font-size:10px;
- letter-spacing:0.5px;
+ font-size:9px;
+ letter-spacing:0.6px;
  color:#94a3b8;
  font-weight:700;
 }
@@ -73,23 +73,27 @@ estilo.textContent=`
  color:#4ade80;
 }
 #${ID} .vc-status-atual{
- font-size:11px;
+ font-size:12px;
+ font-weight:600;
  color:#38bdf8;
  font-variant-numeric:tabular-nums;
- min-width:46px;
  text-align:right;
 }
 #${ID} .vc-relogio{
- font-size:13px;
+ font-size:12px;
  color:#cbd5e1;
  font-variant-numeric:tabular-nums;
+}
+#${ID} .vc-acoes{
+ display:flex;
+ gap:4px;
 }
 #${ID} button{
  background:#334155;
  color:#fff;
  border:0;
  border-radius:4px;
- padding:4px 8px;
+ padding:4px 7px;
  cursor:pointer;
  font-size:11px;
  transition:background 0.2s;
@@ -108,7 +112,7 @@ estilo.textContent=`
  height:3px;
  background:#334155;
  border-radius:2px;
- margin-top:6px;
+ margin-top:5px;
  overflow:hidden;
 }
 #${ID} .vc-barra-fill{
@@ -116,6 +120,37 @@ estilo.textContent=`
  width:0%;
  background:#38bdf8;
  transition:width 0.3s ease, background 0.3s ease;
+}
+#${ID} .vc-lista-ativa{
+ display:none;
+ margin-top:7px;
+ padding-top:6px;
+ border-top:1px solid #334155;
+ max-height:160px;
+ overflow-y:auto;
+ font-size:11px;
+}
+#${ID} .vc-item{
+ display:flex;
+ justify-content:space-between;
+ align-items:center;
+ padding:3px 4px;
+ border-radius:4px;
+ gap:8px;
+}
+#${ID} .vc-item.vc-selecionado{
+ background:#283142;
+}
+#${ID} .vc-item-nome{
+ white-space:nowrap;
+ overflow:hidden;
+ text-overflow:ellipsis;
+ max-width:145px;
+ color:#e2e8f0;
+}
+#${ID} .vc-item-tempo{
+ font-variant-numeric:tabular-nums;
+ font-weight:600;
 }
 #${ID} .vc-config{
  display:none;
@@ -146,13 +181,17 @@ ui.innerHTML=`
    <div class="vc-titulo">ATENDIMENTOS</div>
    <span class="vc-total" id="vc-total">0/45</span>
   </div>
-  <span class="vc-status-atual" id="vc-atual" title="Tempo no atendimento atual">--</span>
+  <span class="vc-status-atual" id="vc-atual" title="Tempo da interação selecionada">--</span>
   <span class="vc-relogio" id="vc-relogio">00:00:00</span>
-  <button type="button" id="vc-engrenagem" title="Configurações">⚙</button>
+  <div class="vc-acoes">
+   <button type="button" id="vc-expandir" title="Ver todas as interações ativas">▾</button>
+   <button type="button" id="vc-engrenagem" title="Configurações">⚙</button>
+  </div>
  </div>
  <div class="vc-barra-bg">
   <div class="vc-barra-fill" id="vc-barra"></div>
  </div>
+ <div class="vc-lista-ativa" id="vc-lista"></div>
  <div class="vc-config" id="vc-config">
   <div>
    Meta: <input id="vc-meta" type="number" min="1">
@@ -164,7 +203,7 @@ ui.innerHTML=`
 
 document.body.appendChild(ui);
 
-/* MOVIMENTAÇÃO SEGURA DENTRO DA TELA */
+/* MOVIMENTAÇÃO SEGURA */
 
 let arrastando=false;
 let inicioX=0,inicioY=0,posX=0,posY=0;
@@ -200,9 +239,16 @@ ui.addEventListener("pointermove",e=>{
 ui.addEventListener("pointerup",()=>arrastando=false);
 ui.addEventListener("pointercancel",()=>arrastando=false);
 
-/* CONFIGURAÇÃO DA META E RESET */
+/* BOTÕES DO PAINEL */
 
 const configuracao=ui.querySelector("#vc-config");
+const listaAtiva=ui.querySelector("#vc-lista");
+
+ui.querySelector("#vc-expandir").addEventListener("click",()=>{
+    const aberto=listaAtiva.style.display==="block";
+    listaAtiva.style.display=aberto?"none":"block";
+    ui.querySelector("#vc-expandir").textContent=aberto?"▾":"▴";
+});
 
 ui.querySelector("#vc-engrenagem").addEventListener("click",()=>{
     const aberto=configuracao.style.display==="flex";
@@ -226,137 +272,170 @@ ui.querySelector("#vc-zerar").addEventListener("click",()=>{
         dados.total=0;
         dados.concluidos=[];
         cronometros.clear();
-        atendimentoAtual=null;
         salvar();
         atualizarVisual();
         configuracao.style.display="none";
     }
 });
 
-/* CONTROLE INDIVIDUAL DOS ATENDIMENTOS */
+/* PARSER DO RELÓGIO NATIVO DO GENESYS (ex: "2:39" ou "01:02:15") */
+
+function lerTempoTexto(texto){
+    if(!texto)return null;
+    const match=texto.trim().match(/^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})$/);
+    if(!match)return null;
+    const h=Number(match[1]||0);
+    const m=Number(match[2]||0);
+    const s=Number(match[3]||0);
+    return (h*3600)+(m*60)+s;
+}
+
+function buscarTempoGenesys(card,selecionado){
+    /* 1. Procura relógio dentro do próprio card da lista lateral */
+    const nosCard=card.querySelectorAll("span,div,time");
+    for(const el of nosCard){
+        if(el.children.length===0){
+            const seg=lerTempoTexto(el.textContent);
+            if(seg!==null)return seg;
+        }
+    }
+
+    /* 2. Se for o card ativo no centro, lê o relógio principal do cabeçalho (ex: 2:39) */
+    if(selecionado){
+        const cabecalho=document.querySelector(
+            ".interaction-header, .roster-header, [class*='interaction-header'], [class*='active-interaction']"
+        )||document.body;
+
+        const nosTopo=cabecalho.querySelectorAll("span,div,time");
+        for(const el of nosTopo){
+            if(el.closest("#"+ID))continue;
+            if(el.children.length===0){
+                const rect=el.getBoundingClientRect();
+                /* Fica na faixa superior do painel central (entre y=50 e y=160) */
+                if(rect.top>45&&rect.top<165&&rect.left>250){
+                    const seg=lerTempoTexto(el.textContent);
+                    if(seg!==null)return seg;
+                }
+            }
+        }
+    }
+    return null;
+}
+
+/* CONTROLE INDEPENDENTE DE TODAS AS INTERAÇÕES (CHAT, VOZ, E-MAIL) */
 
 const cronometros=new Map();
-
-let atendimentoAtual=null;
 let ultimoInstante=Date.now();
 
-function identificar(card){
+function formatarSegundos(totalSeg){
+    const s=Math.floor(totalSeg);
+    const hrs=Math.floor(s/3600);
+    const mins=Math.floor((s%3600)/60);
+    const secs=s%60;
+    const pad=n=>String(n).padStart(2,"0");
+    return hrs>0?`${hrs}:${pad(mins)}:${pad(secs)}`:`${pad(mins)}:${pad(secs)}`;
+}
 
+function identificar(card){
     const grupo=card.closest(".interaction-group");
     if(!grupo)return null;
 
-    /* Tenta capturar ID nativo do Genesys se existir no DOM */
     const idNativo=card.getAttribute("data-interaction-id")||
         grupo.getAttribute("data-interaction-id")||
         card.id||"";
 
     const nome=grupo.querySelector(".participant-name")
-        ?.textContent.trim()||"";
+        ?.textContent.trim()||"Cliente";
 
     const fila=card.querySelector(".int-queue")
         ?.textContent.trim()||"";
 
-    const tipo=card.querySelector(".interaction-type-icon-v2")
-        ?.className||"";
+    const tipoEl=card.querySelector(".interaction-type-icon-v2, [class*='interaction-type-icon']");
+    const tipo=tipoEl?.className||"";
 
-    if(!nome&&!idNativo)return null;
+    const isVoz=/voice|call|phone/i.test(tipo+card.innerHTML);
 
-    /* Removido .int-sup-main para o ID não mudar a cada nova mensagem */
-    return idNativo?[idNativo,nome].join("::"):[nome,fila,tipo].join("::");
+    const chave=idNativo
+        ?[idNativo,nome].join("::")
+        :[nome,fila,tipo].join("::");
+
+    return {chave,nome,isVoz};
 }
 
-function localizarAtendimento(){
+function processarInteracoes(){
 
-    const selecionado=document.querySelector(
-        ".interaction-group.is-selected .acd-interaction-card-v2.is-selected"
-    );
-
-    if(selecionado)return selecionado;
-
-    return document.querySelector(
-        ".interaction-group.is-selected .acd-interaction-card-v2"
-    );
-}
-
-function trocarAtendimento(novoId){
-
-    if(atendimentoAtual===novoId)return;
-
-    if(atendimentoAtual&&cronometros.has(atendimentoAtual)){
-        cronometros.get(atendimentoAtual).ativo=false;
-    }
-
-    atendimentoAtual=novoId;
-
-    if(!novoId)return;
-
-    if(!cronometros.has(novoId)){
-        cronometros.set(novoId,{
-            segundos:0,
-            ativo:true,
-            contabilizado:dados.concluidos.includes(novoId)
-        });
-    }else{
-        cronometros.get(novoId).ativo=true;
-    }
-
-    ultimoInstante=Date.now();
-}
-
-function verificarAtendimento(){
-
-    /* Verifica virada de dia enquanto a aba estiver aberta */
     if(dados.data!==hoje()){
         dados.data=hoje();
         dados.total=0;
         dados.concluidos=[];
         cronometros.clear();
-        atendimentoAtual=null;
         salvar();
     }
 
-    const card=localizarAtendimento();
+    const agora=Date.now();
+    const delta=Math.max(0,Math.min(2,(agora-ultimoInstante)/1000));
+    ultimoInstante=agora;
 
-    if(!card){
-        trocarAtendimento(null);
-        return;
+    /* Pega TODAS as interações ativas na barra lateral (chats e ligações) */
+    const cards=Array.from(document.querySelectorAll(".interaction-group .acd-interaction-card-v2"));
+    const chavesAtivas=new Set();
+
+    for(const card of cards){
+        const info=identificar(card);
+        if(!info)continue;
+
+        const {chave,nome,isVoz}=info;
+        chavesAtivas.add(chave);
+
+        const grupo=card.closest(".interaction-group");
+        const selecionado=card.classList.contains("is-selected")||
+            (grupo&&grupo.classList.contains("is-selected"));
+
+        if(!cronometros.has(chave)){
+            cronometros.set(chave,{
+                nome,
+                isVoz,
+                segundos:0,
+                selecionado:false,
+                contabilizado:dados.concluidos.includes(chave)
+            });
+        }
+
+        const item=cronometros.get(chave);
+        item.nome=nome;
+        item.selecionado=Boolean(selecionado);
+
+        /* Tenta sincronizar com o relógio oficial do Genesys (ex: 2:39) */
+        const tempoGenesys=buscarTempoGenesys(card,item.selecionado);
+
+        if(tempoGenesys!==null){
+            /* Usa o maior valor entre o relógio do Genesys e o contador local */
+            item.segundos=Math.max(item.segundos+delta,tempoGenesys);
+        }else{
+            /* Continua contando continuamente mesmo quando o card não está focado */
+            item.segundos+=delta;
+        }
+
+        /* Contabiliza 1 única vez ao bater 60s, mas o relógio continua rodando */
+        if(item.segundos>=60&&!item.contabilizado){
+            item.contabilizado=true;
+            if(!dados.concluidos.includes(chave)){
+                dados.concluidos.push(chave);
+                dados.total++;
+                salvar();
+            }
+        }
     }
 
-    const id=identificar(card);
-    if(!id)return;
-
-    trocarAtendimento(id);
-}
-
-function contabilizar(){
-
-    if(!atendimentoAtual)return;
-
-    const timer=cronometros.get(atendimentoAtual);
-    if(!timer||!timer.ativo)return;
-
-    const agora=Date.now();
-    const intervalo=Math.max(
-        0,
-        Math.min(2,(agora-ultimoInstante)/1000)
-    );
-
-    ultimoInstante=agora;
-    timer.segundos+=intervalo;
-
-    if(timer.segundos>=60&&!timer.contabilizado){
-
-        timer.contabilizado=true;
-
-        if(!dados.concluidos.includes(atendimentoAtual)){
-            dados.concluidos.push(atendimentoAtual);
-            dados.total++;
-            salvar();
+    /* Remove da memória visual interações que já foram encerradas/desconectadas */
+    for(const chave of cronometros.keys()){
+        if(!chavesAtivas.has(chave)){
+            cronometros.delete(chave);
         }
     }
 }
 
-/* INDICADORES VISUAIS */
+/* ATUALIZAÇÃO DA INTERFACE */
 
 function atualizarVisual(){
 
@@ -367,18 +446,30 @@ function atualizarVisual(){
     elTotal.textContent=dados.total+"/"+dados.meta;
     elTotal.classList.toggle("vc-meta-batida",dados.total>=dados.meta);
 
-    if(atendimentoAtual&&cronometros.has(atendimentoAtual)){
-        const t=cronometros.get(atendimentoAtual);
-        if(t.contabilizado){
-            elAtual.textContent="✓ 60s";
+    /* Encontra a interação selecionada para exibir no destaque principal */
+    let destaque=null;
+    for(const item of cronometros.values()){
+        if(item.selecionado){
+            destaque=item;
+            break;
+        }
+    }
+    if(!destaque&&cronometros.size>0){
+        destaque=cronometros.values().next().value;
+    }
+
+    if(destaque){
+        const tempoFmt=formatarSegundos(destaque.segundos);
+        const icone=destaque.isVoz?"📞 ":"";
+        if(destaque.contabilizado){
+            elAtual.textContent=icone+"✓ "+tempoFmt;
             elAtual.style.color="#4ade80";
             elBarra.style.width="100%";
             elBarra.style.background="#4ade80";
         }else{
-            const seg=Math.floor(t.segundos);
-            elAtual.textContent=seg+"s/60s";
+            elAtual.textContent=icone+tempoFmt;
             elAtual.style.color="#38bdf8";
-            elBarra.style.width=Math.min(100,(t.segundos/60)*100)+"%";
+            elBarra.style.width=Math.min(100,(destaque.segundos/60)*100)+"%";
             elBarra.style.background="#38bdf8";
         }
     }else{
@@ -387,21 +478,38 @@ function atualizarVisual(){
         elBarra.style.width="0%";
     }
 
+    /* Atualiza a lista expandida com todas as interações simultâneas */
+    if(cronometros.size===0){
+        listaAtiva.innerHTML=`<div style="color:#64748b;text-align:center;padding:4px;">Nenhuma interação ativa</div>`;
+    }else{
+        let html="";
+        for(const item of cronometros.values()){
+            const cor=item.contabilizado?"#4ade80":"#38bdf8";
+            const check=item.contabilizado?"✓ ":"";
+            const icone=item.isVoz?"📞":"💬";
+            const nomeCurto=item.nome.split("|")[0].trim();
+            html+=`
+             <div class="vc-item ${item.selecionado?"vc-selecionado":""}">
+              <span class="vc-item-nome" title="${item.nome}">${icone} ${nomeCurto}</span>
+              <span class="vc-item-tempo" style="color:${cor}">${check}${formatarSegundos(item.segundos)}</span>
+             </div>
+            `;
+        }
+        listaAtiva.innerHTML=html;
+    }
+
     ui.querySelector("#vc-relogio").textContent=
         new Date().toLocaleTimeString("pt-BR",{hour12:false});
 }
 
-/* CICLO LEVE */
+/* CICLO PRINCIPAL */
 
 let ativo=true;
 
 function ciclo(){
-
     if(!ativo)return;
-
     try{
-        verificarAtendimento();
-        contabilizar();
+        processarInteracoes();
         atualizarVisual();
     }catch(erro){
         console.warn("Vitor Control:",erro);
