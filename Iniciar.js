@@ -1,6 +1,6 @@
 javascript:(()=>{"use strict";
 
-/* VITOR CONTROL v5.1 — PAINEL DE ATENDIMENTOS E RELÓGIO DESMEMBRADOS */
+/* VITOR CONTROL v5.2 — ATENDIMENTOS + ENGRENAGEM E RELÓGIO SEPARADOS */
 
 const ID="vitor-control-integrado";
 const ID_RELOGIO="vitor-control-relogio-box";
@@ -50,13 +50,12 @@ estilo.textContent=`
 }
 #${ID}{
  top:10px;
- left:38%;
+ left:40%;
  padding:7px 11px;
- min-width:175px;
 }
 #${ID_RELOGIO}{
  top:10px;
- left:54%;
+ left:51%;
  padding:7px 12px;
  display:flex;
  flex-direction:column;
@@ -76,20 +75,14 @@ estilo.textContent=`
  font-weight:700;
 }
 #${ID} .vc-total{
- font-size:17px;
+ font-size:18px;
  font-weight:700;
  color:#fff;
+ line-height:1.1;
  transition:color 0.3s;
 }
 #${ID} .vc-total.vc-meta-batida{
  color:#4ade80;
-}
-#${ID} .vc-status-atual{
- font-size:12px;
- font-weight:600;
- color:#38bdf8;
- font-variant-numeric:tabular-nums;
- text-align:right;
 }
 #${ID_RELOGIO} .vc-relogio{
  font-size:16px;
@@ -102,10 +95,11 @@ estilo.textContent=`
  background:#334155;
  color:#fff;
  border:0;
- border-radius:4px;
- padding:4px 7px;
+ border-radius:5px;
+ padding:5px 7px;
  cursor:pointer;
- font-size:11px;
+ font-size:12px;
+ line-height:1;
  transition:background 0.2s;
 }
 #${ID} button:hover{
@@ -122,7 +116,7 @@ estilo.textContent=`
  height:3px;
  background:#334155;
  border-radius:2px;
- margin-top:5px;
+ margin-top:6px;
  overflow:hidden;
 }
 #${ID} .vc-barra-fill{
@@ -141,7 +135,7 @@ estilo.textContent=`
  gap:6px;
 }
 #${ID} input{
- width:50px;
+ width:48px;
  background:#0f172a;
  color:#fff;
  border:1px solid #475569;
@@ -186,7 +180,7 @@ estilo.textContent=`
 
 document.head.appendChild(estilo);
 
-/* MÓDULO 1: PAINEL DE ATENDIMENTOS */
+/* MÓDULO 1: PAINEL DE ATENDIMENTOS + ENGRENAGEM AO LADO */
 
 const ui=document.createElement("div");
 ui.id=ID;
@@ -194,9 +188,8 @@ ui.innerHTML=`
  <div class="vc-linha">
   <div>
    <div class="vc-titulo">ATENDIMENTOS</div>
-   <span class="vc-total" id="vc-total">0/45</span>
+   <div class="vc-total" id="vc-total">0/45</div>
   </div>
-  <span class="vc-status-atual" id="vc-atual" title="Tempo ativo na interação aberta">--</span>
   <button type="button" id="vc-engrenagem" title="Configurações">⚙</button>
  </div>
  <div class="vc-barra-bg">
@@ -213,7 +206,7 @@ ui.innerHTML=`
 
 document.body.appendChild(ui);
 
-/* MÓDULO 2: RELÓGIO INDEPENDENTE */
+/* MÓDULO 2: RELÓGIO DE HORÁRIO SEPARADO */
 
 const uiRelogio=document.createElement("div");
 uiRelogio.id=ID_RELOGIO;
@@ -224,7 +217,7 @@ uiRelogio.innerHTML=`
 
 document.body.appendChild(uiRelogio);
 
-/* FUNÇÃO REUTILIZÁVEL PARA ARRASTAR QUALQUER UM DOS DOIS PAINÉIS */
+/* ARRASTAR INDEPENDENTE PARA CADA CAIXINHA */
 
 function tornarArrastavel(elemento){
     let arrastando=false;
@@ -297,7 +290,7 @@ ui.querySelector("#vc-zerar").addEventListener("click",()=>{
     }
 });
 
-/* DESCOBRE QUAL CONVERSA ESTÁ REALMENTE ABERTA NO PAINEL CENTRAL */
+/* CONTROLE INDIVIDUAL DAS INTERAÇÕES */
 
 const cronometros=new Map();
 let ultimoInstante=Date.now();
@@ -451,39 +444,15 @@ function processarInteracoes(){
 function atualizarVisual(){
 
     const elTotal=ui.querySelector("#vc-total");
-    const elAtual=ui.querySelector("#vc-atual");
     const elBarra=ui.querySelector("#vc-barra");
 
     elTotal.textContent=dados.total+"/"+dados.meta;
     elTotal.classList.toggle("vc-meta-batida",dados.total>=dados.meta);
 
-    let destaque=null;
-    for(const item of cronometros.values()){
-        if(item.ativo){
-            destaque=item;
-            break;
-        }
-    }
-
-    if(destaque){
-        const tempoFmt=formatarSegundos(destaque.segundos);
-        const icone=destaque.isVoz?"📞 ":"";
-        if(destaque.contabilizado){
-            elAtual.textContent=icone+"✓ "+tempoFmt;
-            elAtual.style.color="#4ade80";
-            elBarra.style.width="100%";
-            elBarra.style.background="#4ade80";
-        }else{
-            elAtual.textContent=icone+tempoFmt;
-            elAtual.style.color="#38bdf8";
-            elBarra.style.width=Math.min(100,(destaque.segundos/60)*100)+"%";
-            elBarra.style.background="#38bdf8";
-        }
-    }else{
-        elAtual.textContent="--";
-        elAtual.style.color="#64748b";
-        elBarra.style.width="0%";
-    }
+    /* A barrinha de baixo agora mostra o progresso da sua meta diária! */
+    const pctMeta=Math.min(100,(dados.total/dados.meta)*100);
+    elBarra.style.width=pctMeta+"%";
+    elBarra.style.background=dados.total>=dados.meta?"#4ade80":"#38bdf8";
 
     uiRelogio.querySelector("#vc-relogio").textContent=
         new Date().toLocaleTimeString("pt-BR",{hour12:false});
