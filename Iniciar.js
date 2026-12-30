@@ -1,6 +1,6 @@
 javascript:(()=>{"use strict";
 
-/* VITOR CONTROL v7.1 — LÓGICA ORIGINAL ESTÁVEL + WIDGETS PADRONIZADOS + PAINEL EXPANDIDO */
+/* VITOR CONTROL v7.2 — SELETOR EXATO DO CÓDIGO ORIGINAL + PAINEL EXPANDIDO */
 
 const ID="vitor-control-integrado";
 const ID_RELOGIO="vitor-control-relogio-box";
@@ -612,7 +612,7 @@ ui.querySelector("#vc-zerar").addEventListener("click",()=>{
     }
 });
 
-/* LÓGICA EXATA DA VERSÃO v5.1 QUE VOCÊ APROVOU */
+/* IDENTIFICAÇÃO EXATA BASEADA NO SEU PRIMEIRO CÓDIGO */
 
 const cronometros=new Map();
 let ultimoInstante=Date.now();
@@ -626,46 +626,25 @@ function formatarSegundos(totalSeg){
     return hrs>0?`${hrs}:${pad(mins)}:${pad(secs)}`:`${pad(mins)}:${pad(secs)}`;
 }
 
-function normalizar(txt){
-    return (txt||"").replace(/\s+/g," ").trim().toLowerCase();
+function localizarGrupoSelecionado(){
+    /* Exatamente o seletor que funcionou no seu código original */
+    const cardSelecionado=
+        document.querySelector(".interaction-group.is-selected .acd-interaction-card-v2.is-selected")||
+        document.querySelector(".interaction-group.is-selected .acd-interaction-card-v2")||
+        document.querySelector(".acd-interaction-card-v2.is-selected");
+
+    if(cardSelecionado){
+        return cardSelecionado.closest(".interaction-group");
+    }
+
+    return document.querySelector(".interaction-group.is-selected");
 }
 
-function descobrirClienteAbertoNoCentro(listaGrupos){
-    const candidatos=listaGrupos.map(g=>({
-        grupo:g,
-        nomeNorm:normalizar(g.querySelector(".participant-name")?.textContent)
-    })).filter(c=>c.nomeNorm.length>0);
-
-    if(candidatos.length===0)return null;
-
-    const marcados=candidatos.filter(c=>
-        c.grupo.classList.contains("is-selected")||
-        c.grupo.querySelector(".is-selected")!==null
-    );
-    if(marcados.length===1){
-        return marcados[0].grupo;
-    }
-
-    const elementosTopo=document.querySelectorAll("span,div,h1,h2,h3,a");
-    for(const el of elementosTopo){
-        if(el.closest("#"+ID)||el.closest("#"+ID_RELOGIO)||el.closest(".interaction-group"))continue;
-        if(el.children.length>1)continue;
-
-        const rect=el.getBoundingClientRect();
-        if(rect.width===0||rect.height===0)continue;
-        if(rect.left<230||rect.top<45||rect.top>145)continue;
-
-        const textoCentro=normalizar(el.textContent);
-        if(!textoCentro)continue;
-
-        for(const cand of candidatos){
-            if(textoCentro===cand.nomeNorm||textoCentro.startsWith(cand.nomeNorm)){
-                return cand.grupo;
-            }
-        }
-    }
-
-    return null;
+function chaveDoGrupo(grupo,idx){
+    const nome=grupo.querySelector(".participant-name")?.textContent.trim()||`Cliente_${idx}`;
+    const fila=grupo.querySelector(".int-queue")?.textContent.trim()||"";
+    const tipo=grupo.querySelector(".interaction-type-icon-v2")?.className||"";
+    return [nome,fila,tipo].join("::");
 }
 
 function atualizarBadgeNoCard(grupo,item){
@@ -702,4 +681,103 @@ function processarInteracoes(){
     if(dados.data!==hoje()){
         dados.data=hoje();
         dados.total=0;
-        dados.
+        dados.concluidos=[];
+        cronometros.clear();
+        salvar();
+    }
+
+    const agora=Date.now();
+    const delta=Math.max(0,Math.min(2,(agora-ultimoInstante)/1000));
+    ultimoInstante=agora;
+
+    const grupos=Array.from(document.querySelectorAll(".interaction-group"));
+    const grupoAtivo=localizarGrupoSelecionado();
+    const chavesAtivas=new Set();
+
+    grupos.forEach((grupo,idx)=>{
+        const isVoz=/voice|call|phone/i.test(grupo.innerHTML);
+        const chave=chaveDoGrupo(grupo,idx);
+        chavesAtivas.add(chave);
+
+        const estaDentro=(grupo===grupoAtivo);
+
+        if(!cronometros.has(chave)){
+            cronometros.set(chave,{
+                isVoz,
+                segundos:0,
+                ativo:false,
+                contabilizado:dados.concluidos.includes(chave)
+            });
+        }
+
+        const item=cronometros.get(chave);
+        item.ativo=estaDentro;
+
+        if(item.ativo){
+            item.segundos+=delta;
+
+            if(item.segundos>=60&&!item.contabilizado){
+                item.contabilizado=true;
+                if(!dados.concluidos.includes(chave)){
+                    dados.concluidos.push(chave);
+                    dados.total++;
+                    salvar();
+                }
+            }
+        }
+
+        atualizarBadgeNoCard(grupo,item);
+    });
+
+    for(const chave of cronometros.keys()){
+        if(!chavesAtivas.has(chave)){
+            cronometros.delete(chave);
+        }
+    }
+}
+
+/* ATUALIZAÇÃO DOS DOIS WIDGETS */
+
+function atualizarVisual(){
+
+    const elTotal=ui.querySelector("#vc-total");
+    const elBarra=ui.querySelector("#vc-barra");
+
+    elTotal.textContent=dados.total+"/"+dados.meta;
+    elTotal.classList.toggle("vc-meta-batida",dados.total>=dados.meta);
+
+    const pctMeta=Math.min(100,(dados.total/dados.meta)*100);
+    elBarra.style.width=pctMeta+"%";
+    elBarra.style.background=dados.total>=dados.meta?"#22c55e":"#d97706";
+
+    uiRelogio.textContent=
+        new Date().toLocaleTimeString("pt-BR",{hour12:false});
+}
+
+/* CICLO PRINCIPAL */
+
+let ativo=true;
+
+function ciclo(){
+    if(!ativo)return;
+    try{
+        processarInteracoes();
+        atualizarVisual();
+    }catch(erro){
+        console.warn("Vitor Control:",erro);
+    }
+}
+
+const intervalo=setInterval(ciclo,1000);
+
+window.__vcCleanup=()=>{
+    ativo=false;
+    clearInterval(intervalo);
+    eventosBloqueio.forEach(ev=>document.removeEventListener(ev,interceptarAcaoEncerrar,true));
+};
+
+window.addEventListener("pagehide",window.__vcCleanup);
+
+ciclo();
+
+})();
