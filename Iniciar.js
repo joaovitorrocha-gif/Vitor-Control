@@ -1,12 +1,12 @@
 javascript:(()=>{"use strict";
 
-/* VITOR CONTROL v4.0 — CRONÔMETRO ATIVO POR FOCO NA INTERAÇÃO */
+/* VITOR CONTROL v4.1 — TRAVA ÚNICA POR CARD E IDENTIDADE ISOLADA */
 
 const ID="vitor-control-integrado";
 const STORAGE="vitor-control-dados-v2";
 
 if(document.getElementById(ID)){
-    alert("Vitor Control já está iniciado.");
+    alert("Vitor Control já está iniciado. Recarregue a página (F5) se quiser atualizar a versão.");
     return;
 }
 
@@ -147,7 +147,6 @@ estilo.textContent=`
  border-radius:5px;
  pointer-events:none;
  box-shadow:0 1px 4px rgba(0,0,0,0.25);
- transition:background 0.2s, color 0.2s, border-color 0.2s;
 }
 .vc-badge-ativo{
  background:#0f172a;
@@ -267,9 +266,11 @@ ui.querySelector("#vc-zerar").addEventListener("click",()=>{
     }
 });
 
-/* CONTROLE INDEPENDENTE COM PAUSA AO SAIR E RETOMADA AO ENTRAR */
+/* IDENTIDADE ÚNICA GARANTIDA POR ELEMENTO DOM + ATRIBUTOS */
 
 const cronometros=new Map();
+const idsPorElemento=new WeakMap();
+let contadorSequencial=0;
 let ultimoInstante=Date.now();
 
 function formatarSegundos(totalSeg){
@@ -281,13 +282,22 @@ function formatarSegundos(totalSeg){
     return hrs>0?`${hrs}:${pad(mins)}:${pad(secs)}`:`${pad(mins)}:${pad(secs)}`;
 }
 
-function identificar(card){
-    const grupo=card.closest(".interaction-group");
-    if(!grupo)return null;
+function obterChaveUnica(card,grupo){
+    /* 1. Se este card específico já recebeu uma chave nesta sessão, reutiliza */
+    if(idsPorElemento.has(card)){
+        return idsPorElemento.get(card);
+    }
 
-    const idNativo=card.getAttribute("data-interaction-id")||
-        grupo.getAttribute("data-interaction-id")||
-        card.id||"";
+    /* 2. Busca ID nativo do Genesys no card, grupo ou atributos data-* */
+    let idNativo="";
+    for(const el of [card,grupo]){
+        if(!el)continue;
+        idNativo=el.getAttribute("data-interaction-id")||
+            el.getAttribute("data-conversation-id")||
+            el.getAttribute("data-id")||
+            el.id||"";
+        if(idNativo)break;
+    }
 
     const nome=grupo.querySelector(".participant-name")
         ?.textContent.trim()||"Cliente";
@@ -297,13 +307,61 @@ function identificar(card){
 
     const tipoEl=card.querySelector(".interaction-type-icon-v2, [class*='interaction-type-icon']");
     const tipo=tipoEl?.className||"";
+
+    /* 3. Se não houver ID nativo, cria um identificador exclusivo para este card DOM */
+    contadorSequencial++;
+    const chave=idNativo
+        ?`${idNativo}::${nome}`
+        :`${nome}::${fila}::${tipo}::inst_${contadorSequencial}`;
+
+    idsPorElemento.set(card,chave);
+    return chave;
+}
+
+function identificar(card){
+    const grupo=card.closest(".interaction-group");
+    if(!grupo)return null;
+
+    const nome=grupo.querySelector(".participant-name")
+        ?.textContent.trim()||"Cliente";
+
+    const tipoEl=card.querySelector(".interaction-type-icon-v2, [class*='interaction-type-icon']");
+    const tipo=tipoEl?.className||"";
     const isVoz=/voice|call|phone/i.test(tipo+card.innerHTML);
 
-    const chave=idNativo
-        ?[idNativo,nome].join("::")
-        :[nome,fila,tipo].join("::");
+    const chave=obterChaveUnica(card,grupo);
 
     return {chave,nome,isVoz,grupo};
+}
+
+function encontrarUnicoCardAtivo(cards){
+    if(cards.length===0)return null;
+
+    /* Prioridade 1: card explicitamente marcado como .is-selected dentro de grupo .is-selected */
+    for(const card of cards){
+        const grupo=card.closest(".interaction-group");
+        if(grupo&&grupo.classList.contains("is-selected")&&card.classList.contains("is-selected")){
+            return card;
+        }
+    }
+
+    /* Prioridade 2: primeiro card dentro de um grupo .is-selected */
+    for(const card of cards){
+        const grupo=card.closest(".interaction-group");
+        if(grupo&&grupo.classList.contains("is-selected")){
+            return card;
+        }
+    }
+
+    /* Prioridade 3: card com aria-selected="true" ou aria-current="true" */
+    for(const card of cards){
+        if(card.getAttribute("aria-selected")==="true"||card.getAttribute("aria-current")==="true"){
+            return card;
+        }
+    }
+
+    /* Se nenhum estiver selecionado/aberto, retorna null (todos ficam pausados) */
+    return null;
 }
 
 function atualizarBadgeNoCard(grupo,card,item){
@@ -356,15 +414,11 @@ function processarInteracoes(){
     const delta=Math.max(0,Math.min(2,(agora-ultimoInstante)/1000));
     ultimoInstante=agora;
 
-    /* Identifica qual card está selecionado no momento */
-    const cardSelecionado=document.querySelector(
-        ".interaction-group.is-selected .acd-interaction-card-v2.is-selected"
-    )||document.querySelector(
-        ".interaction-group.is-selected .acd-interaction-card-v2"
-    );
-
     const cards=Array.from(document.querySelectorAll(".interaction-group .acd-interaction-card-v2"));
     const chavesAtivas=new Set();
+
+    /* Garante que APENAS UM único card da lista inteira seja considerado ativo */
+    const unicoCardAtivo=encontrarUnicoCardAtivo(cards);
 
     for(const card of cards){
         const info=identificar(card);
@@ -373,7 +427,7 @@ function processarInteracoes(){
         const {chave,nome,isVoz,grupo}=info;
         chavesAtivas.add(chave);
 
-        const estaDentro=(card===cardSelecionado);
+        const estaDentro=(card===unicoCardAtivo);
 
         if(!cronometros.has(chave)){
             cronometros.set(chave,{
@@ -389,11 +443,10 @@ function processarInteracoes(){
         item.nome=nome;
         item.ativo=estaDentro;
 
-        /* SÓ SOMA TEMPO SE VOCÊ ESTIVER DENTRO DA INTERAÇÃO */
+        /* SÓ INCREMENTA O CRONÔMETRO DO ÚNICO CARD ATIVO */
         if(item.ativo){
             item.segundos+=delta;
 
-            /* Ao completar 60s ativos, pontua 1x e continua correndo livremente */
             if(item.segundos>=60&&!item.contabilizado){
                 item.contabilizado=true;
                 if(!dados.concluidos.includes(chave)){
@@ -407,7 +460,7 @@ function processarInteracoes(){
         atualizarBadgeNoCard(grupo,card,item);
     }
 
-    /* Limpa interações encerradas */
+    /* Limpa da memória interações encerradas */
     for(const chave of cronometros.keys()){
         if(!chavesAtivas.has(chave)){
             cronometros.delete(chave);
