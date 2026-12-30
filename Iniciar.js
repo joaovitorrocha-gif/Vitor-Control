@@ -1,6 +1,6 @@
 javascript:(()=>{"use strict";
 
-/* VITOR CONTROL v6.9 — CHAVES ISOLADAS (FIM DA CONTAGEM DUPLICADA EM CLIENTE ANÔNIMO) */
+/* VITOR CONTROL v7.0 — TRAVA MATEMÁTICA DE 1 ÚNICO CARD ATIVO POR VEZ */
 
 const ID="vitor-control-integrado";
 const ID_RELOGIO="vitor-control-relogio-box";
@@ -612,6 +612,21 @@ ui.querySelector("#vc-zerar").addEventListener("click",()=>{
     }
 });
 
+/* CAPTURA DIRETA DO CLIQUE NO CARD DA LISTA LATERAL */
+
+let ultimoGrupoClicado=null;
+
+function registrarCliqueListaLateral(e){
+    const caminho=typeof e.composedPath==="function"?e.composedPath():[e.target];
+    for(const no of caminho){
+        if(no&&no.nodeType===1&&no.classList?.contains("interaction-group")){
+            ultimoGrupoClicado=no;
+            break;
+        }
+    }
+}
+document.addEventListener("pointerdown",registrarCliqueListaLateral,true);
+
 /* LEITURA DO TIMER NATIVO QUANDO A INTERAÇÃO ESTÁ ABERTA NO CENTRO */
 
 function lerTempoTexto(texto){
@@ -648,7 +663,57 @@ function detectarLigacao(grupo){
     return /voice|call|phone|chamada|ligação|ligacao/i.test(classesIcone+" "+ariaLabels);
 }
 
-/* CONTROLE INDIVIDUAL DAS INTERAÇÕES COM CHAVE ÚNICA GARANTIDA */
+/* IDENTIFICA QUAL ÚNICO GRUPO ESTÁ REALMENTE SELECIONADO */
+
+function grupoEstaVisualmenteSelecionado(grupo){
+    if(grupo.classList.contains("is-selected")||grupo.classList.contains("selected")||grupo.classList.contains("active")){
+        return true;
+    }
+    const cardInterno=grupo.querySelector(".acd-interaction-card-v2, [aria-selected='true'], [aria-current='true']");
+    if(cardInterno){
+        if(
+            cardInterno.classList.contains("is-selected")||
+            cardInterno.classList.contains("selected")||
+            cardInterno.getAttribute("aria-selected")==="true"||
+            cardInterno.getAttribute("aria-current")==="true"
+        ){
+            return true;
+        }
+        /* Verifica se o card tem o fundo azulado de seleção do Genesys */
+        const bg=getComputedStyle(cardInterno).backgroundColor||"";
+        const rgb=bg.match(/\d+/g);
+        if(rgb&&rgb.length>=3){
+            const r=Number(rgb[0]),g=Number(rgb[1]),b=Number(rgb[2]);
+            /* Fundo azul claro do Genesys tem B visivelmente maior que R (ex: rgb(230, 242, 255)) */
+            if(b>220&&b-r>=15)return true;
+        }
+    }
+    return false;
+}
+
+function descobrirUnicoGrupoAberto(listaGrupos){
+    if(listaGrupos.length===0)return null;
+
+    /* 1. Verifica quais grupos estão visualmente selecionados no Genesys */
+    const selecionados=listaGrupos.filter(grupoEstaVisualmenteSelecionado);
+    if(selecionados.length===1){
+        return selecionados[0];
+    }
+
+    /* 2. Se houver empate ou nenhum detectado pela classe, usa o último grupo clicado (se ainda existir na lista) */
+    if(ultimoGrupoClicado&&listaGrupos.includes(ultimoGrupoClicado)){
+        return ultimoGrupoClicado;
+    }
+
+    /* 3. Se houver apenas 1 conversa na fila inteira e o painel central estiver aberto, retorna ela */
+    if(listaGrupos.length===1){
+        return listaGrupos[0];
+    }
+
+    return null;
+}
+
+/* CONTROLE INDIVIDUAL DAS INTERAÇÕES */
 
 const cronometros=new Map();
 let ultimoInstante=Date.now();
@@ -659,4 +724,170 @@ function formatarSegundos(totalSeg){
     const hrs=Math.floor(s/3600);
     const mins=Math.floor((s%3600)/60);
     const secs=s%60;
-    const pad=n=>String(
+    const pad=n=>String(n).padStart(2,"0");
+    return hrs>0?`${hrs}:${pad(mins)}:${pad(secs)}`:`${pad(mins)}:${pad(secs)}`;
+}
+
+function atualizarBadgeNoCard(grupo,item){
+    if(getComputedStyle(grupo).position==="static"){
+        grupo.style.position="relative";
+    }
+
+    let badge=grupo.querySelector(".vc-badge-card");
+    if(!badge){
+        badge=document.createElement("span");
+        badge.className="vc-badge-card";
+        grupo.appendChild(badge);
+    }
+
+    const tempoFmt=formatarSegundos(item.segundos);
+    const iconeVoz=item.isVoz?"📞 ":"";
+
+    if(item.segundos>=60){
+        badge.className=item.ativo
+            ?"vc-badge-card vc-badge-ok-ativo"
+            :"vc-badge-card vc-badge-ok-pausado";
+        badge.textContent=`${iconeVoz}✓ ${tempoFmt}`;
+    }else if(item.ativo){
+        badge.className="vc-badge-card vc-badge-ativo";
+        badge.textContent=`${iconeVoz}⏱ ${tempoFmt}`;
+    }else{
+        badge.className="vc-badge-card vc-badge-pausado";
+        badge.textContent=`${iconeVoz}⏸ ${tempoFmt}`;
+    }
+}
+
+function obterIdExclusivoDoGrupo(grupo){
+    if(!grupo.dataset.vcUid){
+        seqId++;
+        grupo.dataset.vcUid="grp_"+seqId+"_"+Date.now();
+    }
+    return grupo.dataset.vcUid;
+}
+
+function processarInteracoes(){
+
+    if(dados.data!==hoje()){
+        dados.data=hoje();
+        dados.total=0;
+        dados.concluidos=[];
+        cronometros.clear();
+        salvar();
+    }
+
+    const agora=Date.now();
+    const delta=Math.max(0,Math.min(2,(agora-ultimoInstante)/1000));
+    ultimoInstante=agora;
+
+    const grupos=Array.from(document.querySelectorAll(".interaction-group"));
+    const grupoAberto=descobrirUnicoGrupoAberto(grupos);
+    const chavesAtivas=new Set();
+
+    /* Trava matemática: garante que no máximo 1 card avance no relógio por ciclo */
+    let jaContouUmNesteCiclo=false;
+
+    grupos.forEach((grupo,idx)=>{
+        const nomeBruto=grupo.querySelector(".participant-name")?.textContent.trim()||`Cliente ${idx+1}`;
+        const fila=grupo.querySelector(".int-queue")?.textContent.trim()||"";
+        const isVoz=detectarLigacao(grupo);
+
+        const uid=obterIdExclusivoDoGrupo(grupo);
+        const chave=`${uid}::${nomeBruto}::${fila}`;
+        const chaveHistoricoDia=`${nomeBruto}::${fila}`;
+        chavesAtivas.add(chave);
+
+        let estaContando=(grupo===grupoAberto)&&!jaContouUmNesteCiclo;
+        if(estaContando){
+            jaContouUmNesteCiclo=true;
+        }
+
+        if(!cronometros.has(chave)){
+            cronometros.set(chave,{
+                nome:nomeBruto,
+                isVoz,
+                segundos:0,
+                ativo:false,
+                contabilizado:dados.concluidos.includes(chaveHistoricoDia)
+            });
+        }
+
+        const item=cronometros.get(chave);
+        item.isVoz=isVoz;
+        item.ativo=estaContando;
+
+        if(item.ativo){
+            item.segundos+=delta;
+
+            if(isVoz){
+                const tempoChamada=buscarTimerLigacaoNoCentro();
+                if(tempoChamada!==null){
+                    item.segundos=Math.max(item.segundos,tempoChamada);
+                }
+            }
+
+            if(item.segundos>=60&&!item.contabilizado){
+                item.contabilizado=true;
+                if(!dados.concluidos.includes(chaveHistoricoDia)){
+                    dados.concluidos.push(chaveHistoricoDia);
+                    dados.total++;
+                    salvar();
+                }
+            }
+        }
+
+        atualizarBadgeNoCard(grupo,item);
+    });
+
+    for(const chave of cronometros.keys()){
+        if(!chavesAtivas.has(chave)){
+            cronometros.delete(chave);
+        }
+    }
+}
+
+/* ATUALIZAÇÃO DOS DOIS WIDGETS */
+
+function atualizarVisual(){
+
+    const elTotal=ui.querySelector("#vc-total");
+    const elBarra=ui.querySelector("#vc-barra");
+
+    elTotal.textContent=dados.total+"/"+dados.meta;
+    elTotal.classList.toggle("vc-meta-batida",dados.total>=dados.meta);
+
+    const pctMeta=Math.min(100,(dados.total/dados.meta)*100);
+    elBarra.style.width=pctMeta+"%";
+    elBarra.style.background=dados.total>=dados.meta?"#22c55e":"#d97706";
+
+    uiRelogio.textContent=
+        new Date().toLocaleTimeString("pt-BR",{hour12:false});
+}
+
+/* CICLO PRINCIPAL */
+
+let ativo=true;
+
+function ciclo(){
+    if(!ativo)return;
+    try{
+        processarInteracoes();
+        atualizarVisual();
+    }catch(erro){
+        console.warn("Vitor Control:",erro);
+    }
+}
+
+const intervalo=setInterval(ciclo,1000);
+
+window.__vcCleanup=()=>{
+    ativo=false;
+    clearInterval(intervalo);
+    eventosBloqueio.forEach(ev=>document.removeEventListener(ev,interceptarAcaoEncerrar,true));
+    document.removeEventListener("pointerdown",registrarCliqueListaLateral,true);
+};
+
+window.addEventListener("pagehide",window.__vcCleanup);
+
+ciclo();
+
+})();
