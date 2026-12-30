@@ -1,8 +1,9 @@
 javascript:(()=>{"use strict";
 
-/* VITOR CONTROL v5.0 — IDENTIFICAÇÃO PELO PAINEL CENTRAL ABERTO */
+/* VITOR CONTROL v5.1 — PAINEL DE ATENDIMENTOS E RELÓGIO DESMEMBRADOS */
 
 const ID="vitor-control-integrado";
+const ID_RELOGIO="vitor-control-relogio-box";
 const STORAGE="vitor-control-dados-v2";
 
 if(document.getElementById(ID)){
@@ -35,29 +36,40 @@ const salvar=()=>{
 const estilo=document.createElement("style");
 estilo.id=ID+"-css";
 estilo.textContent=`
-#${ID}{
+#${ID}, #${ID_RELOGIO}{
  position:fixed;
  z-index:999999;
- top:10px;
- left:43%;
  background:#1e2229;
  color:#f1f5f9;
  border:1px solid #475569;
  border-radius:8px;
- padding:7px 11px;
  font:12px "Segoe UI",Arial,sans-serif;
  box-shadow:0 4px 14px rgba(0,0,0,0.45);
  user-select:none;
  cursor:move;
- min-width:225px;
+}
+#${ID}{
+ top:10px;
+ left:38%;
+ padding:7px 11px;
+ min-width:175px;
+}
+#${ID_RELOGIO}{
+ top:10px;
+ left:54%;
+ padding:7px 12px;
+ display:flex;
+ flex-direction:column;
+ align-items:center;
+ justify-content:center;
 }
 #${ID} .vc-linha{
  display:flex;
  align-items:center;
  justify-content:space-between;
- gap:8px;
+ gap:10px;
 }
-#${ID} .vc-titulo{
+#${ID} .vc-titulo, #${ID_RELOGIO} .vc-titulo{
  font-size:9px;
  letter-spacing:0.6px;
  color:#94a3b8;
@@ -79,10 +91,12 @@ estilo.textContent=`
  font-variant-numeric:tabular-nums;
  text-align:right;
 }
-#${ID} .vc-relogio{
- font-size:12px;
- color:#cbd5e1;
+#${ID_RELOGIO} .vc-relogio{
+ font-size:16px;
+ font-weight:700;
+ color:#f8fafc;
  font-variant-numeric:tabular-nums;
+ margin-top:1px;
 }
 #${ID} button{
  background:#334155;
@@ -172,6 +186,8 @@ estilo.textContent=`
 
 document.head.appendChild(estilo);
 
+/* MÓDULO 1: PAINEL DE ATENDIMENTOS */
+
 const ui=document.createElement("div");
 ui.id=ID;
 ui.innerHTML=`
@@ -181,7 +197,6 @@ ui.innerHTML=`
    <span class="vc-total" id="vc-total">0/45</span>
   </div>
   <span class="vc-status-atual" id="vc-atual" title="Tempo ativo na interação aberta">--</span>
-  <span class="vc-relogio" id="vc-relogio">00:00:00</span>
   <button type="button" id="vc-engrenagem" title="Configurações">⚙</button>
  </div>
  <div class="vc-barra-bg">
@@ -198,41 +213,57 @@ ui.innerHTML=`
 
 document.body.appendChild(ui);
 
-/* MOVIMENTAÇÃO DO PAINEL */
+/* MÓDULO 2: RELÓGIO INDEPENDENTE */
 
-let arrastando=false;
-let inicioX=0,inicioY=0,posX=0,posY=0;
+const uiRelogio=document.createElement("div");
+uiRelogio.id=ID_RELOGIO;
+uiRelogio.innerHTML=`
+ <div class="vc-titulo">HORÁRIO</div>
+ <div class="vc-relogio" id="vc-relogio">00:00:00</div>
+`;
 
-ui.addEventListener("pointerdown",e=>{
-    if(e.target.closest("button,input"))return;
+document.body.appendChild(uiRelogio);
 
-    arrastando=true;
-    const r=ui.getBoundingClientRect();
+/* FUNÇÃO REUTILIZÁVEL PARA ARRASTAR QUALQUER UM DOS DOIS PAINÉIS */
 
-    inicioX=e.clientX;
-    inicioY=e.clientY;
-    posX=r.left;
-    posY=r.top;
+function tornarArrastavel(elemento){
+    let arrastando=false;
+    let inicioX=0,inicioY=0,posX=0,posY=0;
 
-    ui.setPointerCapture(e.pointerId);
-});
+    elemento.addEventListener("pointerdown",e=>{
+        if(e.target.closest("button,input"))return;
 
-ui.addEventListener("pointermove",e=>{
-    if(!arrastando)return;
+        arrastando=true;
+        const r=elemento.getBoundingClientRect();
 
-    const maxX=window.innerWidth-ui.offsetWidth;
-    const maxY=window.innerHeight-ui.offsetHeight;
+        inicioX=e.clientX;
+        inicioY=e.clientY;
+        posX=r.left;
+        posY=r.top;
 
-    const novoX=Math.min(Math.max(0,posX+e.clientX-inicioX),Math.max(0,maxX));
-    const novoY=Math.min(Math.max(0,posY+e.clientY-inicioY),Math.max(0,maxY));
+        elemento.setPointerCapture(e.pointerId);
+    });
 
-    ui.style.left=novoX+"px";
-    ui.style.top=novoY+"px";
-    ui.style.right="auto";
-});
+    elemento.addEventListener("pointermove",e=>{
+        if(!arrastando)return;
 
-ui.addEventListener("pointerup",()=>arrastando=false);
-ui.addEventListener("pointercancel",()=>arrastando=false);
+        const maxX=window.innerWidth-elemento.offsetWidth;
+        const maxY=window.innerHeight-elemento.offsetHeight;
+
+        const novoX=Math.min(Math.max(0,posX+e.clientX-inicioX),Math.max(0,maxX));
+        const novoY=Math.min(Math.max(0,posY+e.clientY-inicioY),Math.max(0,maxY));
+
+        elemento.style.left=novoX+"px";
+        elemento.style.top=novoY+"px";
+        elemento.style.right="auto";
+    });
+
+    elemento.addEventListener("pointerup",()=>arrastando=false);
+    elemento.addEventListener("pointercancel",()=>arrastando=false);
+}
+
+tornarArrastavel(ui);
+tornarArrastavel(uiRelogio);
 
 /* CONFIGURAÇÕES */
 
@@ -285,7 +316,6 @@ function normalizar(txt){
 }
 
 function descobrirClienteAbertoNoCentro(listaGrupos){
-    /* Monta lista de nomes normalizados dos grupos da lateral */
     const candidatos=listaGrupos.map(g=>({
         grupo:g,
         nomeNorm:normalizar(g.querySelector(".participant-name")?.textContent)
@@ -293,7 +323,6 @@ function descobrirClienteAbertoNoCentro(listaGrupos){
 
     if(candidatos.length===0)return null;
 
-    /* 1. Verifica qual grupo tem a borda/classe ativa E está visível */
     const marcados=candidatos.filter(c=>
         c.grupo.classList.contains("is-selected")||
         c.grupo.querySelector(".is-selected")!==null
@@ -302,10 +331,9 @@ function descobrirClienteAbertoNoCentro(listaGrupos){
         return marcados[0].grupo;
     }
 
-    /* 2. Procura no cabeçalho da área central (x > 230, topo entre y=45 e y=145) o nome exato do cliente aberto */
     const elementosTopo=document.querySelectorAll("span,div,h1,h2,h3,a");
     for(const el of elementosTopo){
-        if(el.closest("#"+ID)||el.closest(".interaction-group"))continue;
+        if(el.closest("#"+ID)||el.closest("#"+ID_RELOGIO)||el.closest(".interaction-group"))continue;
         if(el.children.length>1)continue;
 
         const rect=el.getBoundingClientRect();
@@ -377,7 +405,6 @@ function processarInteracoes(){
         const fila=grupo.querySelector(".int-queue")?.textContent.trim()||"";
         const isVoz=/voice|call|phone/i.test(grupo.innerHTML);
 
-        /* Chave estável baseada no nome completo (ex: "Neide lima | 5575992604351") + fila */
         const chave=`${nomeBruto}::${fila}`;
         chavesAtivas.add(chave);
 
@@ -419,7 +446,7 @@ function processarInteracoes(){
     }
 }
 
-/* ATUALIZAÇÃO DO PAINEL SUPERIOR */
+/* ATUALIZAÇÃO DOS DOIS PAINÉIS */
 
 function atualizarVisual(){
 
@@ -458,7 +485,7 @@ function atualizarVisual(){
         elBarra.style.width="0%";
     }
 
-    ui.querySelector("#vc-relogio").textContent=
+    uiRelogio.querySelector("#vc-relogio").textContent=
         new Date().toLocaleTimeString("pt-BR",{hour12:false});
 }
 
