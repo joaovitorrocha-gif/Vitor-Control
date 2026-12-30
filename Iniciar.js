@@ -1,6 +1,6 @@
 javascript:(()=>{"use strict";
 
-/* VITOR CONTROL v6.0 — WIDGETS PADRONIZADOS + CHATS POR FOCO + LIGAÇÕES CONTÍNUAS */
+/* VITOR CONTROL v6.2 — CORES SUAVES + WIDGETS PADRONIZADOS + TRAVA DE 3 CLIQUES */
 
 const ID="vitor-control-integrado";
 const ID_RELOGIO="vitor-control-relogio-box";
@@ -83,7 +83,7 @@ estilo.textContent=`
  transition:color 0.3s;
 }
 #${ID} .vc-total.vc-meta-batida{
- color:#4ade80;
+ color:#6ee7b7;
 }
 #${ID} button{
  background:rgba(51,65,85,0.85);
@@ -109,7 +109,7 @@ estilo.textContent=`
  padding:0 8px;
  font-size:11px;
  font-weight:600;
- background:#0284c7;
+ background:#d97706;
  color:#fff;
 }
 #${ID} button.vc-btn-perigo{
@@ -136,7 +136,7 @@ estilo.textContent=`
 #${ID} .vc-barra-fill{
  height:100%;
  width:0%;
- background:#38bdf8;
+ background:#f59e0b;
  transition:width 0.3s ease, background 0.3s ease;
 }
 #${ID} .vc-config{
@@ -167,38 +167,59 @@ estilo.textContent=`
  font-weight:600;
 }
 
-/* ETIQUETA INDIVIDUAL INJETADA EM CADA CONVERSA/INTERAÇÃO */
+/* ETIQUETA INDIVIDUAL COM CORES SUAVES E CONFORTÁVEIS */
 .vc-badge-card{
  position:absolute;
  top:6px;
  right:8px;
  z-index:50;
- font:700 11px "Segoe UI",Arial,sans-serif;
+ font:600 11px "Segoe UI",Arial,sans-serif;
  font-variant-numeric:tabular-nums;
- padding:2px 6px;
+ padding:2px 7px;
  border-radius:5px;
  pointer-events:none;
- box-shadow:0 1px 4px rgba(0,0,0,0.25);
+ box-shadow:0 1px 3px rgba(0,0,0,0.2);
+ transition:background 0.25s, color 0.25s, border-color 0.25s;
 }
+/* Laranja suave enquanto conta antes de 1 minuto */
 .vc-badge-ativo{
- background:#0f172a;
- color:#38bdf8;
- border:1px solid #38bdf8;
+ background:#291d12;
+ color:#fbbf24;
+ border:1px solid rgba(245,158,11,0.55);
 }
+/* Cinza discreto quando pausado antes de 1 minuto */
 .vc-badge-pausado{
- background:#1e293b;
+ background:#1e2229;
  color:#94a3b8;
- border:1px solid #475569;
+ border:1px solid rgba(100,116,139,0.4);
 }
+/* Verde sálvia fosco (sem brilho forte) após 1 minuto e ativo */
 .vc-badge-ok-ativo{
- background:#052e16;
- color:#4ade80;
- border:1px solid #22c55e;
+ background:#0f261f;
+ color:#6ee7b7;
+ border:1px solid rgba(16,185,129,0.5);
 }
+/* Verde musgo bem sereno após 1 minuto e pausado */
 .vc-badge-ok-pausado{
- background:#0f291e;
- color:#86efac;
- border:1px solid #166534;
+ background:#14231e;
+ color:#86b6a2;
+ border:1px solid rgba(52,115,92,0.4);
+}
+
+/* AVISO FLUTUANTE DA TRAVA DE 3 CLIQUES NO BOTÃO VERMELHO */
+#vc-trava-aviso{
+ position:fixed;
+ z-index:9999999;
+ background:#1e2229;
+ color:#fbbf24;
+ border:1px solid rgba(245,158,11,0.6);
+ border-radius:6px;
+ padding:4px 9px;
+ font:600 11px "Segoe UI",Arial,sans-serif;
+ box-shadow:0 4px 12px rgba(0,0,0,0.4);
+ pointer-events:none;
+ display:none;
+ white-space:nowrap;
 }
 `;
 
@@ -226,13 +247,108 @@ ui.innerHTML=`
 
 document.body.appendChild(ui);
 
-/* MÓDULO 2: RELÓGIO PADRONIZADO (MESMA ALTURA E ESTILO) */
+/* MÓDULO 2: RELÓGIO PADRONIZADO */
 
 const uiRelogio=document.createElement("div");
 uiRelogio.id=ID_RELOGIO;
 uiRelogio.textContent="00:00:00";
 
 document.body.appendChild(uiRelogio);
+
+/* AVISO VISUAL DA TRAVA DE SEGURANÇA */
+
+const avisoTrava=document.createElement("div");
+avisoTrava.id="vc-trava-aviso";
+document.body.appendChild(avisoTrava);
+
+/* TRAVA DE 3 CLIQUES NO BOTÃO VERMELHO DE ENCERRAR CHAT */
+
+let cliquesEncerrar=0;
+let timerResetTrava=null;
+let ultimoBotaoAlvo=null;
+
+function ehBotaoEncerrarChat(elemento){
+    if(!elemento||elemento.closest("#"+ID)||elemento.closest("#"+ID_RELOGIO))return null;
+
+    const btn=elemento.closest("button, [role='button'], gux-button");
+    if(!btn)return null;
+
+    const r=btn.getBoundingClientRect();
+    if(r.width===0||r.height===0||r.top<45||r.top>165||r.left<220)return null;
+
+    const texto=(
+        (btn.getAttribute("aria-label")||"")+" "+
+        (btn.getAttribute("title")||"")+" "+
+        (btn.getAttribute("data-testid")||"")+" "+
+        (btn.className||"")
+    ).toLowerCase();
+
+    const estiloBtn=getComputedStyle(btn);
+    const bg=estiloBtn.backgroundColor||"";
+
+    let fundoVermelho=false;
+    const rgb=bg.match(/\d+/g);
+    if(rgb&&rgb.length>=3){
+        const red=Number(rgb[0]),green=Number(rgb[1]),blue=Number(rgb[2]);
+        if(red>170&&green<85&&blue<85)fundoVermelho=true;
+    }
+
+    const ehDisconnect=/disconnect|desconectar|encerrar|end-chat|end-interaction|danger|destructive/i.test(texto);
+    const ehChamadaVoz=/voice|call|phone|ligacao|ligação|chamada/i.test(texto);
+
+    if((fundoVermelho||ehDisconnect)&&!ehChamadaVoz){
+        return btn;
+    }
+    return null;
+}
+
+function mostrarFeedbackTrava(btn,passo){
+    const r=btn.getBoundingClientRect();
+    avisoTrava.style.display="block";
+    avisoTrava.style.left=Math.max(8,r.left-25)+"px";
+    avisoTrava.style.top=(r.bottom+6)+"px";
+
+    if(passo===1){
+        avisoTrava.style.color="#fbbf24";
+        avisoTrava.style.borderColor="rgba(245,158,11,0.6)";
+        avisoTrava.textContent="🔒 1/3 — Clique +2x para encerrar";
+    }else if(passo===2){
+        avisoTrava.style.color="#f87171";
+        avisoTrava.style.borderColor="rgba(239,68,68,0.6)";
+        avisoTrava.textContent="⚠️ 2/3 — Último clique encerra!";
+    }
+}
+
+document.addEventListener("click",e=>{
+    const btn=ehBotaoEncerrarChat(e.target);
+    if(!btn)return;
+
+    if(ultimoBotaoAlvo!==btn){
+        cliquesEncerrar=0;
+        ultimoBotaoAlvo=btn;
+    }
+
+    cliquesEncerrar++;
+    clearTimeout(timerResetTrava);
+
+    if(cliquesEncerrar<3){
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+
+        mostrarFeedbackTrava(btn,cliquesEncerrar);
+
+        timerResetTrava=setTimeout(()=>{
+            cliquesEncerrar=0;
+            ultimoBotaoAlvo=null;
+            avisoTrava.style.display="none";
+        },3000);
+    }else{
+        cliquesEncerrar=0;
+        ultimoBotaoAlvo=null;
+        avisoTrava.style.display="none";
+    }
+},true);
 
 /* ARRASTAR INDEPENDENTE */
 
@@ -257,285 +373,4 @@ function tornarArrastavel(elemento){
     elemento.addEventListener("pointermove",e=>{
         if(!arrastando)return;
 
-        const maxX=window.innerWidth-elemento.offsetWidth;
-        const maxY=window.innerHeight-elemento.offsetHeight;
-
-        const novoX=Math.min(Math.max(0,posX+e.clientX-inicioX),Math.max(0,maxX));
-        const novoY=Math.min(Math.max(0,posY+e.clientY-inicioY),Math.max(0,maxY));
-
-        elemento.style.left=novoX+"px";
-        elemento.style.top=novoY+"px";
-        elemento.style.right="auto";
-    });
-
-    elemento.addEventListener("pointerup",()=>arrastando=false);
-    elemento.addEventListener("pointercancel",()=>arrastando=false);
-}
-
-tornarArrastavel(ui);
-tornarArrastavel(uiRelogio);
-
-/* CONFIGURAÇÕES FLUTUANTES */
-
-const configuracao=ui.querySelector("#vc-config");
-
-ui.querySelector("#vc-engrenagem").addEventListener("click",()=>{
-    const aberto=configuracao.style.display==="flex";
-    configuracao.style.display=aberto?"none":"flex";
-    ui.querySelector("#vc-meta").value=dados.meta;
-});
-
-ui.querySelector("#vc-salvar").addEventListener("click",()=>{
-    const meta=Number(ui.querySelector("#vc-meta").value);
-
-    if(Number.isInteger(meta)&&meta>0){
-        dados.meta=meta;
-        salvar();
-        atualizarVisual();
-        configuracao.style.display="none";
-    }
-});
-
-ui.querySelector("#vc-zerar").addEventListener("click",()=>{
-    if(confirm("Deseja zerar a contagem de atendimentos de hoje?")){
-        dados.total=0;
-        dados.concluidos=[];
-        cronometros.clear();
-        salvar();
-        atualizarVisual();
-        configuracao.style.display="none";
-    }
-});
-
-/* LEITURA OPCIONAL DO TIMER DA LIGAÇÃO NO GENESYS */
-
-function lerTempoTexto(texto){
-    if(!texto)return null;
-    const match=texto.trim().match(/^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})$/);
-    if(!match)return null;
-    const h=Number(match[1]||0);
-    const m=Number(match[2]||0);
-    const s=Number(match[3]||0);
-    return (h*3600)+(m*60)+s;
-}
-
-function buscarTimerLigacaoNoGrupo(grupo){
-    const nos=grupo.querySelectorAll("span,div,time");
-    for(const el of nos){
-        if(el.classList.contains("vc-badge-card"))continue;
-        if(el.children.length===0){
-            const seg=lerTempoTexto(el.textContent);
-            if(seg!==null)return seg;
-        }
-    }
-    return null;
-}
-
-/* CONTROLE INDIVIDUAL DAS INTERAÇÕES */
-
-const cronometros=new Map();
-let ultimoInstante=Date.now();
-
-function formatarSegundos(totalSeg){
-    const s=Math.floor(totalSeg);
-    const hrs=Math.floor(s/3600);
-    const mins=Math.floor((s%3600)/60);
-    const secs=s%60;
-    const pad=n=>String(n).padStart(2,"0");
-    return hrs>0?`${hrs}:${pad(mins)}:${pad(secs)}`:`${pad(mins)}:${pad(secs)}`;
-}
-
-function normalizar(txt){
-    return (txt||"").replace(/\s+/g," ").trim().toLowerCase();
-}
-
-function descobrirClienteAbertoNoCentro(listaGrupos){
-    const candidatos=listaGrupos.map(g=>({
-        grupo:g,
-        nomeNorm:normalizar(g.querySelector(".participant-name")?.textContent)
-    })).filter(c=>c.nomeNorm.length>0);
-
-    if(candidatos.length===0)return null;
-
-    const marcados=candidatos.filter(c=>
-        c.grupo.classList.contains("is-selected")||
-        c.grupo.querySelector(".is-selected")!==null
-    );
-    if(marcados.length===1){
-        return marcados[0].grupo;
-    }
-
-    const elementosTopo=document.querySelectorAll("span,div,h1,h2,h3,a");
-    for(const el of elementosTopo){
-        if(el.closest("#"+ID)||el.closest("#"+ID_RELOGIO)||el.closest(".interaction-group"))continue;
-        if(el.children.length>1)continue;
-
-        const rect=el.getBoundingClientRect();
-        if(rect.width===0||rect.height===0)continue;
-        if(rect.left<230||rect.top<45||rect.top>145)continue;
-
-        const textoCentro=normalizar(el.textContent);
-        if(!textoCentro)continue;
-
-        for(const cand of candidatos){
-            if(textoCentro===cand.nomeNorm||textoCentro.startsWith(cand.nomeNorm)){
-                return cand.grupo;
-            }
-        }
-    }
-
-    return null;
-}
-
-function detectarLigacao(grupo){
-    const iconeEl=grupo.querySelector(".interaction-type-icon-v2, [class*='interaction-type-icon']");
-    const classesIcone=iconeEl?.className||"";
-    const ariaLabels=Array.from(grupo.querySelectorAll("[aria-label],[title]"))
-        .map(el=>(el.getAttribute("aria-label")||"")+" "+(el.getAttribute("title")||""))
-        .join(" ");
-    return /voice|call|phone|chamada|ligação|ligacao/i.test(classesIcone+" "+ariaLabels);
-}
-
-function atualizarBadgeNoCard(grupo,item){
-    if(getComputedStyle(grupo).position==="static"){
-        grupo.style.position="relative";
-    }
-
-    let badge=grupo.querySelector(".vc-badge-card");
-    if(!badge){
-        badge=document.createElement("span");
-        badge.className="vc-badge-card";
-        grupo.appendChild(badge);
-    }
-
-    const tempoFmt=formatarSegundos(item.segundos);
-    const iconeVoz=item.isVoz?"📞 ":"";
-
-    if(item.contabilizado){
-        badge.className=item.ativo
-            ?"vc-badge-card vc-badge-ok-ativo"
-            :"vc-badge-card vc-badge-ok-pausado";
-        badge.textContent=`${iconeVoz}✓ ${tempoFmt}`;
-    }else if(item.ativo){
-        badge.className="vc-badge-card vc-badge-ativo";
-        badge.textContent=`${iconeVoz}⏱ ${tempoFmt}`;
-    }else{
-        badge.className="vc-badge-card vc-badge-pausado";
-        badge.textContent=`${iconeVoz}⏸ ${tempoFmt}`;
-    }
-}
-
-function processarInteracoes(){
-
-    if(dados.data!==hoje()){
-        dados.data=hoje();
-        dados.total=0;
-        dados.concluidos=[];
-        cronometros.clear();
-        salvar();
-    }
-
-    const agora=Date.now();
-    const delta=Math.max(0,Math.min(2,(agora-ultimoInstante)/1000));
-    ultimoInstante=agora;
-
-    const grupos=Array.from(document.querySelectorAll(".interaction-group"));
-    const grupoAberto=descobrirClienteAbertoNoCentro(grupos);
-    const chavesAtivas=new Set();
-
-    grupos.forEach((grupo,idx)=>{
-        const nomeBruto=grupo.querySelector(".participant-name")?.textContent.trim()||`Cliente ${idx+1}`;
-        const fila=grupo.querySelector(".int-queue")?.textContent.trim()||"";
-        const isVoz=detectarLigacao(grupo);
-
-        const chave=`${nomeBruto}::${fila}`;
-        chavesAtivas.add(chave);
-
-        const estaContando=isVoz?true:(grupo===grupoAberto);
-
-        if(!cronometros.has(chave)){
-            cronometros.set(chave,{
-                nome:nomeBruto,
-                isVoz,
-                segundos:0,
-                ativo:false,
-                contabilizado:dados.concluidos.includes(chave)
-            });
-        }
-
-        const item=cronometros.get(chave);
-        item.isVoz=isVoz;
-        item.ativo=estaContando;
-
-        if(item.ativo){
-            item.segundos+=delta;
-
-            if(isVoz){
-                const tempoLigacao=buscarTimerLigacaoNoGrupo(grupo);
-                if(tempoLigacao!==null){
-                    item.segundos=Math.max(item.segundos,tempoLigacao);
-                }
-            }
-
-            if(item.segundos>=60&&!item.contabilizado){
-                item.contabilizado=true;
-                if(!dados.concluidos.includes(chave)){
-                    dados.concluidos.push(chave);
-                    dados.total++;
-                    salvar();
-                }
-            }
-        }
-
-        atualizarBadgeNoCard(grupo,item);
-    });
-
-    for(const chave of cronometros.keys()){
-        if(!chavesAtivas.has(chave)){
-            cronometros.delete(chave);
-        }
-    }
-}
-
-/* ATUALIZAÇÃO DOS DOIS WIDGETS */
-
-function atualizarVisual(){
-
-    const elTotal=ui.querySelector("#vc-total");
-    const elBarra=ui.querySelector("#vc-barra");
-
-    elTotal.textContent=dados.total+"/"+dados.meta;
-    elTotal.classList.toggle("vc-meta-batida",dados.total>=dados.meta);
-
-    const pctMeta=Math.min(100,(dados.total/dados.meta)*100);
-    elBarra.style.width=pctMeta+"%";
-    elBarra.style.background=dados.total>=dados.meta?"#4ade80":"#38bdf8";
-
-    uiRelogio.textContent=
-        new Date().toLocaleTimeString("pt-BR",{hour12:false});
-}
-
-/* CICLO PRINCIPAL */
-
-let ativo=true;
-
-function ciclo(){
-    if(!ativo)return;
-    try{
-        processarInteracoes();
-        atualizarVisual();
-    }catch(erro){
-        console.warn("Vitor Control:",erro);
-    }
-}
-
-const intervalo=setInterval(ciclo,1000);
-
-window.addEventListener("pagehide",()=>{
-    ativo=false;
-    clearInterval(intervalo);
-});
-
-ciclo();
-
-})();
+        const maxX=window.innerWidth
