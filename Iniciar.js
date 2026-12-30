@@ -1,12 +1,12 @@
 javascript:(()=>{"use strict";
 
-/* VITOR CONTROL v4.1 — TRAVA ÚNICA POR CARD E IDENTIDADE ISOLADA */
+/* VITOR CONTROL v5.0 — IDENTIFICAÇÃO PELO PAINEL CENTRAL ABERTO */
 
 const ID="vitor-control-integrado";
 const STORAGE="vitor-control-dados-v2";
 
 if(document.getElementById(ID)){
-    alert("Vitor Control já está iniciado. Recarregue a página (F5) se quiser atualizar a versão.");
+    alert("Vitor Control já está iniciado. Dê F5 na página antes de rodar a nova versão.");
     return;
 }
 
@@ -180,7 +180,7 @@ ui.innerHTML=`
    <div class="vc-titulo">ATENDIMENTOS</div>
    <span class="vc-total" id="vc-total">0/45</span>
   </div>
-  <span class="vc-status-atual" id="vc-atual" title="Tempo ativo na interação selecionada">--</span>
+  <span class="vc-status-atual" id="vc-atual" title="Tempo ativo na interação aberta">--</span>
   <span class="vc-relogio" id="vc-relogio">00:00:00</span>
   <button type="button" id="vc-engrenagem" title="Configurações">⚙</button>
  </div>
@@ -198,7 +198,7 @@ ui.innerHTML=`
 
 document.body.appendChild(ui);
 
-/* MOVIMENTAÇÃO SEGURA DO PAINEL SUPERIOR */
+/* MOVIMENTAÇÃO DO PAINEL */
 
 let arrastando=false;
 let inicioX=0,inicioY=0,posX=0,posY=0;
@@ -266,11 +266,9 @@ ui.querySelector("#vc-zerar").addEventListener("click",()=>{
     }
 });
 
-/* IDENTIDADE ÚNICA GARANTIDA POR ELEMENTO DOM + ATRIBUTOS */
+/* DESCOBRE QUAL CONVERSA ESTÁ REALMENTE ABERTA NO PAINEL CENTRAL */
 
 const cronometros=new Map();
-const idsPorElemento=new WeakMap();
-let contadorSequencial=0;
 let ultimoInstante=Date.now();
 
 function formatarSegundos(totalSeg){
@@ -282,99 +280,61 @@ function formatarSegundos(totalSeg){
     return hrs>0?`${hrs}:${pad(mins)}:${pad(secs)}`:`${pad(mins)}:${pad(secs)}`;
 }
 
-function obterChaveUnica(card,grupo){
-    /* 1. Se este card específico já recebeu uma chave nesta sessão, reutiliza */
-    if(idsPorElemento.has(card)){
-        return idsPorElemento.get(card);
-    }
-
-    /* 2. Busca ID nativo do Genesys no card, grupo ou atributos data-* */
-    let idNativo="";
-    for(const el of [card,grupo]){
-        if(!el)continue;
-        idNativo=el.getAttribute("data-interaction-id")||
-            el.getAttribute("data-conversation-id")||
-            el.getAttribute("data-id")||
-            el.id||"";
-        if(idNativo)break;
-    }
-
-    const nome=grupo.querySelector(".participant-name")
-        ?.textContent.trim()||"Cliente";
-
-    const fila=card.querySelector(".int-queue")
-        ?.textContent.trim()||"";
-
-    const tipoEl=card.querySelector(".interaction-type-icon-v2, [class*='interaction-type-icon']");
-    const tipo=tipoEl?.className||"";
-
-    /* 3. Se não houver ID nativo, cria um identificador exclusivo para este card DOM */
-    contadorSequencial++;
-    const chave=idNativo
-        ?`${idNativo}::${nome}`
-        :`${nome}::${fila}::${tipo}::inst_${contadorSequencial}`;
-
-    idsPorElemento.set(card,chave);
-    return chave;
+function normalizar(txt){
+    return (txt||"").replace(/\s+/g," ").trim().toLowerCase();
 }
 
-function identificar(card){
-    const grupo=card.closest(".interaction-group");
-    if(!grupo)return null;
+function descobrirClienteAbertoNoCentro(listaGrupos){
+    /* Monta lista de nomes normalizados dos grupos da lateral */
+    const candidatos=listaGrupos.map(g=>({
+        grupo:g,
+        nomeNorm:normalizar(g.querySelector(".participant-name")?.textContent)
+    })).filter(c=>c.nomeNorm.length>0);
 
-    const nome=grupo.querySelector(".participant-name")
-        ?.textContent.trim()||"Cliente";
+    if(candidatos.length===0)return null;
 
-    const tipoEl=card.querySelector(".interaction-type-icon-v2, [class*='interaction-type-icon']");
-    const tipo=tipoEl?.className||"";
-    const isVoz=/voice|call|phone/i.test(tipo+card.innerHTML);
+    /* 1. Verifica qual grupo tem a borda/classe ativa E está visível */
+    const marcados=candidatos.filter(c=>
+        c.grupo.classList.contains("is-selected")||
+        c.grupo.querySelector(".is-selected")!==null
+    );
+    if(marcados.length===1){
+        return marcados[0].grupo;
+    }
 
-    const chave=obterChaveUnica(card,grupo);
+    /* 2. Procura no cabeçalho da área central (x > 230, topo entre y=45 e y=145) o nome exato do cliente aberto */
+    const elementosTopo=document.querySelectorAll("span,div,h1,h2,h3,a");
+    for(const el of elementosTopo){
+        if(el.closest("#"+ID)||el.closest(".interaction-group"))continue;
+        if(el.children.length>1)continue;
 
-    return {chave,nome,isVoz,grupo};
-}
+        const rect=el.getBoundingClientRect();
+        if(rect.width===0||rect.height===0)continue;
+        if(rect.left<230||rect.top<45||rect.top>145)continue;
 
-function encontrarUnicoCardAtivo(cards){
-    if(cards.length===0)return null;
+        const textoCentro=normalizar(el.textContent);
+        if(!textoCentro)continue;
 
-    /* Prioridade 1: card explicitamente marcado como .is-selected dentro de grupo .is-selected */
-    for(const card of cards){
-        const grupo=card.closest(".interaction-group");
-        if(grupo&&grupo.classList.contains("is-selected")&&card.classList.contains("is-selected")){
-            return card;
+        for(const cand of candidatos){
+            if(textoCentro===cand.nomeNorm||textoCentro.startsWith(cand.nomeNorm)){
+                return cand.grupo;
+            }
         }
     }
 
-    /* Prioridade 2: primeiro card dentro de um grupo .is-selected */
-    for(const card of cards){
-        const grupo=card.closest(".interaction-group");
-        if(grupo&&grupo.classList.contains("is-selected")){
-            return card;
-        }
-    }
-
-    /* Prioridade 3: card com aria-selected="true" ou aria-current="true" */
-    for(const card of cards){
-        if(card.getAttribute("aria-selected")==="true"||card.getAttribute("aria-current")==="true"){
-            return card;
-        }
-    }
-
-    /* Se nenhum estiver selecionado/aberto, retorna null (todos ficam pausados) */
     return null;
 }
 
-function atualizarBadgeNoCard(grupo,card,item){
-    const alvo=grupo||card;
-    if(getComputedStyle(alvo).position==="static"){
-        alvo.style.position="relative";
+function atualizarBadgeNoCard(grupo,item){
+    if(getComputedStyle(grupo).position==="static"){
+        grupo.style.position="relative";
     }
 
-    let badge=alvo.querySelector(".vc-badge-card");
+    let badge=grupo.querySelector(".vc-badge-card");
     if(!badge){
         badge=document.createElement("span");
         badge.className="vc-badge-card";
-        alvo.appendChild(badge);
+        grupo.appendChild(badge);
     }
 
     const tempoFmt=formatarSegundos(item.segundos);
@@ -385,18 +345,12 @@ function atualizarBadgeNoCard(grupo,card,item){
             ?"vc-badge-card vc-badge-ok-ativo"
             :"vc-badge-card vc-badge-ok-pausado";
         badge.textContent=`${iconeVoz}✓ ${tempoFmt}`;
-        badge.title=item.ativo
-            ?"Contabilizado! Contando tempo ativo..."
-            :"Contabilizado! Pausado fora da interação.";
     }else if(item.ativo){
-        const falta=Math.max(0,60-Math.floor(item.segundos));
         badge.className="vc-badge-card vc-badge-ativo";
         badge.textContent=`${iconeVoz}⏱ ${tempoFmt}`;
-        badge.title=`Rodando (faltam ${falta}s para contabilizar)`;
     }else{
         badge.className="vc-badge-card vc-badge-pausado";
         badge.textContent=`${iconeVoz}⏸ ${tempoFmt}`;
-        badge.title="Pausado (clique na conversa para retomar)";
     }
 }
 
@@ -414,24 +368,24 @@ function processarInteracoes(){
     const delta=Math.max(0,Math.min(2,(agora-ultimoInstante)/1000));
     ultimoInstante=agora;
 
-    const cards=Array.from(document.querySelectorAll(".interaction-group .acd-interaction-card-v2"));
+    const grupos=Array.from(document.querySelectorAll(".interaction-group"));
+    const grupoAberto=descobrirClienteAbertoNoCentro(grupos);
     const chavesAtivas=new Set();
 
-    /* Garante que APENAS UM único card da lista inteira seja considerado ativo */
-    const unicoCardAtivo=encontrarUnicoCardAtivo(cards);
+    grupos.forEach((grupo,idx)=>{
+        const nomeBruto=grupo.querySelector(".participant-name")?.textContent.trim()||`Cliente ${idx+1}`;
+        const fila=grupo.querySelector(".int-queue")?.textContent.trim()||"";
+        const isVoz=/voice|call|phone/i.test(grupo.innerHTML);
 
-    for(const card of cards){
-        const info=identificar(card);
-        if(!info)continue;
-
-        const {chave,nome,isVoz,grupo}=info;
+        /* Chave estável baseada no nome completo (ex: "Neide lima | 5575992604351") + fila */
+        const chave=`${nomeBruto}::${fila}`;
         chavesAtivas.add(chave);
 
-        const estaDentro=(card===unicoCardAtivo);
+        const estaDentro=(grupo===grupoAberto);
 
         if(!cronometros.has(chave)){
             cronometros.set(chave,{
-                nome,
+                nome:nomeBruto,
                 isVoz,
                 segundos:0,
                 ativo:false,
@@ -440,10 +394,8 @@ function processarInteracoes(){
         }
 
         const item=cronometros.get(chave);
-        item.nome=nome;
         item.ativo=estaDentro;
 
-        /* SÓ INCREMENTA O CRONÔMETRO DO ÚNICO CARD ATIVO */
         if(item.ativo){
             item.segundos+=delta;
 
@@ -457,10 +409,9 @@ function processarInteracoes(){
             }
         }
 
-        atualizarBadgeNoCard(grupo,card,item);
-    }
+        atualizarBadgeNoCard(grupo,item);
+    });
 
-    /* Limpa da memória interações encerradas */
     for(const chave of cronometros.keys()){
         if(!chavesAtivas.has(chave)){
             cronometros.delete(chave);
