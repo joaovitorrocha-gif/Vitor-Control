@@ -1,11 +1,11 @@
 javascript:(()=>{"use strict";
 
-/* VITOR CONTROL v9.6 — CHATS ESTÁVEIS (v9.5) + LIGAÇÃO CONTÍNUA EM SEGUNDO PLANO (SHADOW DOM) */
+/* VITOR CONTROL v9.8 — DETEÇÃO EXATA DE CHAMADA ("Interação por chamada" + ÍCONE/ESTRUTURA) */
 
 const ID="vitor-control-integrado";
 const ID_RELOGIO="vitor-control-relogio-box";
 const STORAGE="vitor-control-dados-v2";
-const SESSION_TEMPOS="vitor-control-sessao-v96";
+const SESSION_TEMPOS="vitor-control-sessao-v98";
 
 const INSTANCIA_ATUAL=Date.now()+"_"+Math.random();
 window.__vcInstanciaAtiva=INSTANCIA_ATUAL;
@@ -22,7 +22,7 @@ document.querySelectorAll(".vc-badge-card").forEach(el=>el.remove());
 const hoje=()=>new Date().toLocaleDateString("pt-BR");
 
 const dados=(()=>{
-    const padrao={data:hoje(),meta:45,total:0,posUI:null,posRelogio:null};
+    const padrao={data:hoje(),meta:55,total:0,posUI:null,posRelogio:null};
     try{
         const salvo=JSON.parse(localStorage.getItem(STORAGE));
         if(!salvo)return padrao;
@@ -30,7 +30,7 @@ const dados=(()=>{
             try{sessionStorage.removeItem(SESSION_TEMPOS);}catch(e){}
             return {
                 data:hoje(),
-                meta:salvo.meta||45,
+                meta:salvo.meta||55,
                 total:0,
                 posUI:salvo.posUI||null,
                 posRelogio:salvo.posRelogio||null
@@ -253,12 +253,12 @@ estilo.textContent=`
  color:#fff;
 }
 
-/* ETIQUETA INDIVIDUAL COM CORES EQUILIBRADAS (CLICÁVEL PARA MODO LIGAÇÃO 📞) */
-.vc-badge-card{
+/* ETIQUETA INDIVIDUAL NOS CARTÕES */
+.interaction-group .vc-badge-card{
  position:absolute !important;
  top:6px !important;
  right:8px !important;
- z-index:50 !important;
+ z-index:9999 !important;
  font:600 11px "Segoe UI",Arial,sans-serif !important;
  font-variant-numeric:tabular-nums !important;
  padding:2px 7px !important;
@@ -307,13 +307,13 @@ estilo.textContent=`
 
 document.head.appendChild(estilo);
 
-/* MÓDULO 1: CONTADOR LIMPO + PAINEL DE CONFIGURAÇÃO EXPANDIDO */
+/* MÓDULO 1: CONTADOR LIMPO + PAINEL DE CONFIGURAÇÃO */
 
 const ui=document.createElement("div");
 ui.id=ID;
 ui.innerHTML=`
  <div class="vc-linha">
-  <span class="vc-total" id="vc-total">0/45</span>
+  <span class="vc-total" id="vc-total">0/55</span>
   <button type="button" id="vc-engrenagem" title="Configurações">⚙</button>
  </div>
  <div class="vc-barra-bg">
@@ -389,6 +389,9 @@ function elementoEhVermelho(el){
 }
 
 function detectarBotaoEncerrarChat(evento){
+    /* Se o painel central aberto for uma chamada ("Interação por chamada"), não aplica trava de chat */
+    if(painelCentralEhChamadaDeVoz())return null;
+
     const caminho=typeof evento.composedPath==="function"?evento.composedPath():[evento.target];
 
     for(const no of caminho){
@@ -611,14 +614,13 @@ ui.querySelector("#vc-zerar").addEventListener("click",()=>{
         dados.total=0;
         cronometros.clear();
         try{sessionStorage.removeItem(SESSION_TEMPOS);}catch(e){}
-        chamadaGlobal={ativa:false,segundosNativos:0,qualificada:false,ausenteDesde:0};
         salvar();
         atualizarVisual();
         configuracao.style.display="none";
     }
 });
 
-/* VARREDURA COM SUPORTE A SHADOW DOM PARA DETECTAR LIGAÇÕES E TIMERS */
+/* DETEÇÃO CALIBRADA PELAS CAPTURAS DE ECRÃ DO SEU GENESYS */
 
 function lerTempoTexto(texto){
     if(!texto)return null;
@@ -630,8 +632,7 @@ function lerTempoTexto(texto){
     return (h*3600)+(m*60)+s;
 }
 
-/* Percorre elementos normais E Shadow DOM (onde o Genesys esconde gux-icon e timers de voz) */
-function coletarNosProfundos(raiz,limite=180){
+function coletarNosProfundos(raiz,limite=200){
     const lista=[];
     if(!raiz)return lista;
     const pilha=[raiz];
@@ -657,156 +658,108 @@ function coletarNosProfundos(raiz,limite=180){
     return lista;
 }
 
-/* Verifica se o painel central aberto no momento tem controles exclusivos de chamada de voz (Mute/Hold/Teclado) */
-function painelCentralTemControlesDeVoz(){
-    const seletores=[
-        "[aria-label*='Mute' i]",
-        "[aria-label*='Mudo' i]",
-        "[aria-label*='Silenciar' i]",
-        "[aria-label*='Unmute' i]",
-        "[aria-label*='Hold' i]",
-        "[aria-label*='Espera' i]",
-        "[aria-label*='Dialpad' i]",
-        "[aria-label*='Teclado' i]",
-        "[data-testid*='mute' i]",
-        "[data-testid*='hold' i]",
-        "gux-icon[icon-name*='microphone' i]",
-        "gux-icon[icon-name*='mute' i]",
-        "gux-icon[icon-name*='dialpad' i]"
-    ].join(",");
-
-    const achados=document.querySelectorAll(seletores);
-    for(const el of achados){
-        if(el.closest(".interaction-group"))continue;
+/* 1. Verifica se o painel central aberto neste momento é uma chamada ("Interação por chamada" / "Trabalho pós-chamada" / 5+ botões no cabeçalho) */
+function painelCentralEhChamadaDeVoz(){
+    /* Procura o rótulo exato da aba da interação no centro (visível em y=210..260, x=230..500 na captura) */
+    const elementosCentro=document.querySelectorAll("span,div,a,button,label");
+    for(const el of elementosCentro){
+        if(el.closest(".interaction-group")||el.closest("#"+ID)||el.closest("#"+ID_RELOGIO))continue;
+        if(el.children.length>2)continue;
         const r=el.getBoundingClientRect();
-        if(r.width>0&&r.height>0&&r.left>210&&r.top<240){
-            return true;
-        }
-    }
-    return false;
-}
+        if(r.width===0||r.height===0)continue;
 
-/* Detecta ligação no card lateral olhando também dentro do Shadow DOM do ícone (sem confundir com WhatsApp/Chat) */
-function detectarLigacaoNoCard(grupo){
-    const areasIcone=grupo.querySelectorAll(
-        ".interaction-type-icon-v2, [class*='interaction-type'], [class*='media-type'], [class*='entity-icon'], .left-icon, gux-icon, svg"
-    );
-    const alvos=areasIcone.length>0?Array.from(areasIcone):[grupo];
-
-    for(const alvo of alvos){
-        const nos=coletarNosProfundos(alvo,80);
-        for(const el of nos){
-            /* Evita ler o nome do cliente ou prévia de mensagem do chat */
-            if(el.classList?.contains("participant-name")||el.classList?.contains("int-sup-main"))continue;
-
-            const cls=typeof el.className==="string"?el.className:(el.getAttribute?.("class")||"");
-            const iconName=el.getAttribute?.("icon-name")||el.getAttribute?.("name")||"";
-            const aria=el.getAttribute?.("aria-label")||el.getAttribute?.("title")||"";
-            const testId=el.getAttribute?.("data-testid")||"";
-            const href=el.getAttribute?.("href")||el.getAttribute?.("xlink:href")||"";
-
-            const sig=`${cls} ${iconName} ${aria} ${testId} ${href}`.toLowerCase();
-
-            /* Ignora explicitamente ícones de mensagem/chat/whatsapp */
-            if(/\b(message|messaging|chat|whatsapp|sms|email|webmessaging)\b/.test(sig))continue;
-
-            if(/(?:^|[\s_-])(voice|call|phone|handset|audio|telephony|inbound-call|outbound-call|chamada|ligacao|ligação)(?:$|[\s_-])/.test(sig)){
+        /* Faixa do cabeçalho e subcabeçalho da interação central */
+        if(r.left>220&&r.top>180&&r.top<290){
+            const txt=(el.textContent||"").trim().toLowerCase();
+            if(txt.includes("interação por chamada")||txt.includes("interacao por chamada")||txt.includes("trabalho pós-chamada")){
                 return true;
+            }
+            if(txt.includes("envio de mensagens")){
+                return false;
             }
         }
     }
 
-    /* Também verifica se o próprio card na barra lateral tem botão rápido de Mute/Hold */
-    if(grupo.querySelector("[aria-label*='Mute' i], [aria-label*='Silenciar' i], [aria-label*='Mudo' i], [aria-label*='Hold' i], [aria-label*='Espera' i]")){
+    /* Verifica também pela barra de botões de controlo no topo central (chamada tem 6-8 botões: teclado, mute, hold, etc.; chat só tem 2) */
+    const botoesTopoCentral=Array.from(document.querySelectorAll("button, gux-button-slot, [role='button']")).filter(b=>{
+        if(b.closest(".interaction-group")||b.closest("#"+ID)||b.closest("#"+ID_RELOGIO))return false;
+        const r=b.getBoundingClientRect();
+        return r.width>=24&&r.width<=55&&r.height>=24&&r.height<=50&&r.top>=100&&r.top<=165&&r.left>=320&&r.left<=650;
+    });
+    if(botoesTopoCentral.length>=5){
         return true;
     }
 
     return false;
 }
 
-function lerRelogioNativoLigacao(grupo,estaAbertaNoCentro){
-    /* 1. Procura timer dentro do card lateral (inclusive dentro de Shadow DOM, ignorando prévia de chat) */
-    const nosCard=coletarNosProfundos(grupo,140);
-    for(const el of nosCard){
-        if(el.closest?.(".int-sup-main"))continue;
-        if(el.children&&el.children.length===0&&!el.shadowRoot){
-            const seg=lerTempoTexto(el.textContent);
-            if(seg!==null)return seg;
+/* 2. Deteta chamada diretamente no cartão lateral (ex: DDD88 / SAC COBRANCA) mesmo sem nunca ter clicado nele */
+function detectarLigacaoNoCardLateral(grupo){
+    /* A) Varre atributos do ícone (incluindo Shadow DOM e português) */
+    const nos=coletarNosProfundos(grupo,120);
+    let temIconeMensagem=false;
+    let temIconeTelefone=false;
+
+    for(const el of nos){
+        if(el.classList?.contains("participant-name")||el.classList?.contains("int-queue"))continue;
+
+        const cls=typeof el.className==="string"?el.className:(el.getAttribute?.("class")||"");
+        const iconName=el.getAttribute?.("icon-name")||el.getAttribute?.("name")||"";
+        const aria=el.getAttribute?.("aria-label")||el.getAttribute?.("title")||"";
+        const testId=el.getAttribute?.("data-testid")||"";
+        const sig=`${cls} ${iconName} ${aria} ${testId}`.toLowerCase();
+
+        if(/\b(message|messaging|chat|whatsapp|sms|email|webmessaging|mensagen|mensagem)\b/.test(sig)){
+            temIconeMensagem=true;
+        }
+        if(/(?:^|[\s_:-])(voice|call|phone|handset|audio|telephony|chamada|ligacao|ligação|telefone|voz)(?:$|[\s_:-])/.test(sig)){
+            temIconeTelefone=true;
         }
     }
 
-    /* 2. Se a ligação estiver visível no painel central, lê também o timer abaixo do nome no topo */
-    if(estaAbertaNoCentro){
-        const nosTopo=document.querySelectorAll("span,div,time");
-        for(const el of nosTopo){
-            if(el.closest("#"+ID)||el.closest("#"+ID_RELOGIO)||el.closest(".interaction-group"))continue;
-            if(el.children.length===0){
-                const rect=el.getBoundingClientRect();
-                if(rect.top>40&&rect.top<170&&rect.left>220&&rect.left<650){
-                    const seg=lerTempoTexto(el.textContent);
-                    if(seg!==null)return seg;
-                }
-            }
-        }
+    if(temIconeTelefone&&!temIconeMensagem)return true;
+    if(temIconeMensagem)return false;
+
+    /* B) Assinatura estrutural visível nas suas capturas:
+          - Nos chats ("COBRANCA DIGITAL"), há sempre 2 linhas de subtexto + timestamp ("Em que posso ajudar?" + "agora"/"1 min").
+          - Na chamada ("DDD88" / "SAC COBRANCA"), só existe o nome da fila ("SAC COBRANCA"), sem linha de mensagem nem "agora"/"min"! */
+    const nomeParticipante=(grupo.querySelector(".participant-name")?.textContent||"").trim();
+    const textoCompletoCard=(grupo.innerText||"").replace(/\s+/g," ").trim();
+
+    if(/^ddd\d+/i.test(nomeParticipante)){
+        return true;
     }
 
-    return null;
-}
+    const temTimestampRelativoChat=/\b(agora|\d+\s*min|\d+\s*h)\b/i.test(textoCompletoCard);
+    const temLinhaPreviewChat=grupo.querySelector(".int-sup-main, .last-message, [class*='message-preview']")!==null;
+    const filaTxt=(grupo.querySelector(".int-queue")?.textContent||"").trim();
 
-/* MONITOR DE CHAMADA AVULSA (CASO A LIGAÇÃO NÃO APAREÇA NA LISTA .interaction-group) */
-
-let chamadaGlobal={
-    ativa:false,
-    segundosNativos:0,
-    qualificada:false,
-    ausenteDesde:0
-};
-
-function monitorarChamadaForaDaLista(temLigacaoNaListaLateral,agora,delta){
-    if(temLigacaoNaListaLateral){
-        /* Se a ligação já está sendo contada pelo card lateral, não duplica no monitor global */
-        chamadaGlobal={ativa:false,segundosNativos:0,qualificada:false,ausenteDesde:0};
-        return false;
-    }
-
-    const temControlesVoz=painelCentralTemControlesDeVoz();
-
-    if(temControlesVoz){
-        let maiorTempo=0;
-        const nosTopo=document.querySelectorAll("span,div,time");
-        for(const el of nosTopo){
-            if(el.closest("#"+ID)||el.closest("#"+ID_RELOGIO)||el.closest(".interaction-group"))continue;
-            if(el.children.length===0){
-                const rect=el.getBoundingClientRect();
-                if(rect.top>40&&rect.top<175&&rect.left>220&&rect.left<650){
-                    const seg=lerTempoTexto(el.textContent);
-                    if(seg!==null&&seg>maiorTempo)maiorTempo=seg;
-                }
-            }
-        }
-
-        chamadaGlobal.ativa=true;
-        chamadaGlobal.ausenteDesde=0;
-        chamadaGlobal.segundosNativos=Math.max(chamadaGlobal.segundosNativos+delta,maiorTempo);
-        if(chamadaGlobal.segundosNativos>=60){
-            chamadaGlobal.qualificada=true;
-        }
-        return false;
-    }else if(chamadaGlobal.ativa){
-        if(!chamadaGlobal.ausenteDesde){
-            chamadaGlobal.ausenteDesde=agora;
-        }
-        if(agora-chamadaGlobal.ausenteDesde>=2500){
-            const devePontuar=chamadaGlobal.qualificada;
-            chamadaGlobal={ativa:false,segundosNativos:0,qualificada:false,ausenteDesde:0};
-            return devePontuar;
-        }
+    /* Se tem fila (ex: SAC COBRANCA), NÃO tem linha de preview de chat e NÃO tem "agora / X min", é cartão de voz */
+    if(filaTxt.length>0&&!temLinhaPreviewChat&&!temTimestampRelativoChat&&!/digital|whatsapp|chat/i.test(filaTxt)){
+        return true;
     }
 
     return false;
 }
 
-/* CONTROLE ESTÁVEL DE INTERAÇÕES (MANTIDO INTACTO DA v9.5 + SUPORTE A VOZ CONTÍNUA) */
+/* Lê o relógio oficial do Genesys no cabeçalho central (ex: "0:21" debaixo de "DDD88") */
+function lerRelogioNativoNoCabecalhoCentral(){
+    const nosTopo=document.querySelectorAll("span,div,time");
+    for(const el of nosTopo){
+        if(el.closest("#"+ID)||el.closest("#"+ID_RELOGIO)||el.closest(".interaction-group"))continue;
+        if(el.children.length===0){
+            const rect=el.getBoundingClientRect();
+            /* Posição exata debaixo do nome no topo central (na captura: x ~ 260, y ~ 125) */
+            if(rect.top>=100&&rect.top<=175&&rect.left>=235&&rect.left<=520){
+                const seg=lerTempoTexto(el.textContent);
+                if(seg!==null)return seg;
+            }
+        }
+    }
+    return null;
+}
+
+/* CONTROLO ESTÁVEL DE INTERAÇÕES */
 
 const cronometros=new Map();
 
@@ -895,15 +848,17 @@ function mapearGruposComChaveEstavel(listaGrupos){
     });
 }
 
-function descobrirChaveAtiva(itensMapeados){
+function descobrirChaveAbertaNoCentro(itensMapeados){
     if(itensMapeados.length===0)return null;
 
+    /* 1. Cartão com a borda azul selecionada (.is-selected) */
     const marcados=itensMapeados.filter(i=>i.selecionado);
     if(marcados.length===1){
         chaveClicadaRecente=marcados[0].chave;
         return marcados[0].chave;
     }
 
+    /* 2. Nome exibido no cabeçalho central (ex: "DDD88" ou "Silmara Umbelino...") */
     const elementosTopo=document.querySelectorAll("span,div,h1,h2,h3,a");
     for(const el of elementosTopo){
         if(el.closest("#"+ID)||el.closest("#"+ID_RELOGIO)||el.closest(".interaction-group"))continue;
@@ -911,7 +866,7 @@ function descobrirChaveAtiva(itensMapeados){
 
         const rect=el.getBoundingClientRect();
         if(rect.width===0||rect.height===0)continue;
-        if(rect.left<220||rect.top<40||rect.top>155)continue;
+        if(rect.left<220||rect.top<90||rect.top>155)continue;
 
         const textoCentro=normalizar(el.textContent);
         if(!textoCentro||textoCentro.length<3)continue;
@@ -924,6 +879,7 @@ function descobrirChaveAtiva(itensMapeados){
         }
     }
 
+    /* 3. Último cartão clicado */
     if(chaveClicadaRecente&&itensMapeados.some(i=>i.chave===chaveClicadaRecente)){
         return chaveClicadaRecente;
     }
@@ -944,22 +900,7 @@ function atualizarBadgeNoCard(grupo,chave,item){
     if(!badge){
         badge=document.createElement("span");
         badge.className="vc-badge-card";
-        badge.title="Clique aqui se quiser forçar/desativar modo Ligação Contínua (📞)";
-        badge.addEventListener("pointerdown",ev=>{
-            ev.stopPropagation();
-        });
-        badge.addEventListener("click",ev=>{
-            ev.preventDefault();
-            ev.stopPropagation();
-            const k=badge.dataset.vcChave;
-            const reg=k?cronometros.get(k):null;
-            if(reg){
-                reg.vozManual=!reg.isVoz;
-                reg.isVoz=reg.vozManual;
-                salvarCacheSessao();
-                ciclo();
-            }
-        });
+        badge.title="Clique se quiser alternar manualmente o modo Chamada Contínua (📞)";
         grupo.appendChild(badge);
     }
 
@@ -992,7 +933,6 @@ function processarInteracoes(){
         dados.total=0;
         cronometros.clear();
         try{sessionStorage.removeItem(SESSION_TEMPOS);}catch(e){}
-        chamadaGlobal={ativa:false,segundosNativos:0,qualificada:false,ausenteDesde:0};
         salvar();
     }
 
@@ -1002,23 +942,22 @@ function processarInteracoes(){
 
     const grupos=Array.from(document.querySelectorAll(".interaction-group"));
     const itensMapeados=mapearGruposComChaveEstavel(grupos);
-    const chaveAtiva=descobrirChaveAtiva(itensMapeados);
-    const controlesVozNoCentro=painelCentralTemControlesDeVoz();
+    const chaveAbertaNoCentro=descobrirChaveAbertaNoCentro(itensMapeados);
+    const centroEhChamada=painelCentralEhChamadaDeVoz();
     const chavesPresentesAgora=new Set();
 
     let houvePontuacao=false;
     let jaContouUmChatNesteCiclo=false;
-    let temAlgumaLigacaoNaLista=false;
 
     itensMapeados.forEach(({grupo,chave})=>{
         const encerrado=estaEncerradoOuWrapUp(grupo);
-        const estaAbertaNoCentro=(chave===chaveAtiva);
+        const estaAbertaNoCentro=(chave===chaveAbertaNoCentro);
         chavesPresentesAgora.add(chave);
 
         if(!cronometros.has(chave)){
             cronometros.set(chave,{
                 isVoz:false,
-                vozManual:false,
+                vozManual:null,
                 segundos:0,
                 ativo:false,
                 qualificado:false,
@@ -1030,28 +969,33 @@ function processarInteracoes(){
         const item=cronometros.get(chave);
         item.ausenteDesde=0;
 
-        /* Detecta ligação:
-           1. Pelo ícone/Shadow DOM do card lateral;
-           2. OU se esta interação está aberta no centro agora e o painel central tem botões de Mute/Hold/Teclado;
-           3. OU se já foi confirmada como ligação antes (memória permanente para continuar contando fora de foco!). */
-        const detectouVozAgora=detectarLigacaoNoCard(grupo)||(estaAbertaNoCentro&&controlesVozNoCentro);
-        if(detectouVozAgora||item.vozManual){
-            item.isVoz=true;
+        /* Determina se é chamada de voz:
+           - Se o utilizador forçou manualmente num clique, respeita o modo manual;
+           - Caso contrário, deteta automaticamente pelo cartão lateral OU por estar aberta no centro com "Interação por chamada".
+           - Uma vez detetada como chamada, memoriza item.isVoz = true até encerrar! */
+        if(item.vozManual!==null){
+            item.isVoz=item.vozManual;
+        }else if(!item.isVoz){
+            if(detectarLigacaoNoCardLateral(grupo)||(estaAbertaNoCentro&&centroEhChamada)){
+                item.isVoz=true;
+            }
         }
 
         if(item.isVoz){
-            temAlgumaLigacaoNaLista=true;
-            /* LIGAÇÃO DE VOZ: Conta continuamente em segundo plano mesmo quando você vai responder chats! */
+            /* CHAMADA DE VOZ: Conta continuamente em 2º plano (mesmo quando muda para um chat!) */
             item.ativo=!encerrado;
             if(!encerrado){
                 item.segundos+=delta;
-                const segGenesys=lerRelogioNativoLigacao(grupo,estaAbertaNoCentro);
-                if(segGenesys!==null){
-                    item.segundos=Math.max(item.segundos,segGenesys);
+                /* Quando a chamada está visível no centro, sincroniza com o relógio oficial do Genesys (ex: 0:21 abaixo de DDD88) */
+                if(estaAbertaNoCentro&&centroEhChamada){
+                    const segOficial=lerRelogioNativoNoCabecalhoCentral();
+                    if(segOficial!==null){
+                        item.segundos=Math.max(item.segundos,segOficial);
+                    }
                 }
             }
         }else{
-            /* CHAT: Conta APENAS quando está aberto em foco no centro */
+            /* CHAT: Conta APENAS quando está selecionado no centro */
             let estaContandoChat=!encerrado&&estaAbertaNoCentro&&!jaContouUmChatNesteCiclo;
             if(estaContandoChat){
                 jaContouUmChatNesteCiclo=true;
@@ -1075,10 +1019,9 @@ function processarInteracoes(){
         atualizarBadgeNoCard(grupo,chave,item);
     });
 
-    /* Proteção de 4 segundos contra piscada da lista lateral */
+    /* Proteção de 4s contra re-renderização da lista; pontua +1 quando o atendimento encerrado sai da lista */
     for(const [chave,item] of cronometros.entries()){
         if(!chavesPresentesAgora.has(chave)){
-            /* Se for ligação ainda não encerrada, evita pausar brusco durante reordenação rápida */
             if(!item.isVoz){
                 item.ativo=false;
             }
@@ -1092,12 +1035,6 @@ function processarInteracoes(){
                 cronometros.delete(chave);
             }
         }
-    }
-
-    /* Fallback para ligações que não criam card em .interaction-group */
-    if(monitorarChamadaForaDaLista(temAlgumaLigacaoNaLista,agora,delta)){
-        dados.total++;
-        houvePontuacao=true;
     }
 
     if(houvePontuacao){
@@ -1132,7 +1069,7 @@ function atualizarVisual(){
         new Date().toLocaleTimeString("pt-BR",{hour12:false});
 }
 
-/* CICLO RÁPIDO + CLIQUE IMEDIATO */
+/* CICLO RÁPIDO + CLIQUE NA ETIQUETA EM CAPTURA PRIORITÁRIA */
 
 let ativo=true;
 
@@ -1155,8 +1092,22 @@ const intervalo=setInterval(ciclo,250);
 const onInteracaoUsuario=e=>{
     if(!ativo||window.__vcInstanciaAtiva!==INSTANCIA_ATUAL)return;
     const caminho=typeof e.composedPath==="function"?e.composedPath():[e.target];
-    /* Ignora se o clique foi em cima da própria etiqueta vc-badge-card */
-    if(caminho.some(no=>no&&no.nodeType===1&&no.classList?.contains("vc-badge-card")))return;
+
+    const badgeClicado=caminho.find(no=>no&&no.nodeType===1&&no.classList?.contains("vc-badge-card"));
+    if(badgeClicado){
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        const k=badgeClicado.dataset.vcChave;
+        const reg=k?cronometros.get(k):null;
+        if(reg){
+            reg.vozManual=!reg.isVoz;
+            reg.isVoz=reg.vozManual;
+            salvarCacheSessao();
+            ciclo();
+        }
+        return;
+    }
 
     for(const no of caminho){
         if(no&&no.nodeType===1&&no.classList?.contains("interaction-group")){
