@@ -1,6 +1,6 @@
 javascript:(()=>{"use strict";
 
-/* VITOR CONTROL v9.3 — TRAVA ABSOLUTA DE 1 ÚNICO ATENDIMENTO ATIVO */
+/* VITOR CONTROL v9.4 — LEITURA DO RELÓGIO NATIVO DO GENESYS PARA LIGAÇÕES + CHATS POR FOCO */
 
 const ID="vitor-control-integrado";
 const ID_RELOGIO="vitor-control-relogio-box";
@@ -607,25 +607,116 @@ ui.querySelector("#vc-zerar").addEventListener("click",()=>{
     if(confirm("Deseja zerar a contagem de atendimentos de hoje?")){
         dados.total=0;
         cronometros.clear();
-        chamadaGlobal={ativa:false,segundos:0,qualificada:false};
+        chamadaGlobal={ativa:false,segundosNativos:0,qualificada:false};
         salvar();
         atualizarVisual();
         configuracao.style.display="none";
     }
 });
 
-/* CONTROLE SIMPLES E DIRETO (1 ÚNICO ATENDIMENTO ATIVO POR VEZ) */
+/* LEITURA DO RELÓGIO NATIVO DO GENESYS PARA LIGAÇÕES */
+
+function lerTempoTexto(texto){
+    if(!texto)return null;
+    const match=texto.trim().match(/^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})$/);
+    if(!match)return null;
+    const h=Number(match[1]||0);
+    const m=Number(match[2]||0);
+    const s=Number(match[3]||0);
+    return (h*3600)+(m*60)+s;
+}
+
+function detectarLigacaoNoCard(grupo){
+    const icone=grupo.querySelector(".interaction-type-icon-v2, [class*='interaction-type-icon'], gux-icon");
+    if(!icone)return false;
+    const sig=(
+        (typeof icone.className==="string"?icone.className:"")+" "+
+        (icone.getAttribute("icon-name")||"")+" "+
+        (icone.getAttribute("name")||"")+" "+
+        (icone.getAttribute("aria-label")||"")
+    ).toLowerCase();
+    return /\b(voice|call|phone|outbound)\b/.test(sig);
+}
+
+function lerRelogioNativoDoContainer(container){
+    if(!container)return null;
+    const nos=container.querySelectorAll("span,div,time");
+    for(const el of nos){
+        if(el.classList?.contains("vc-badge-card"))continue;
+        if(el.closest("#"+ID)||el.closest("#"+ID_RELOGIO))continue;
+        if(el.children.length===0){
+            const seg=lerTempoTexto(el.textContent);
+            if(seg!==null)return seg;
+        }
+    }
+    return null;
+}
+
+/* RASTREADOR DE LIGAÇÕES BASEADO NO RELÓGIO NATIVO DO GENESYS */
+
+let chamadaGlobal={
+    ativa:false,
+    segundosNativos:0,
+    qualificada:false
+};
+
+function monitorarLigacoesPeloRelogioGenesys(grupos){
+    let ligacaoAtivaEncontrada=false;
+    let maiorTempoGenesys=0;
+
+    /* 1. Verifica se existe algum card de ligação na lista lateral e lê o relógio nativo dele */
+    for(const g of grupos){
+        if(detectarLigacaoNoCard(g)&&!estaEncerradoOuWrapUp(g)){
+            ligacaoAtivaEncontrada=true;
+            const seg=lerRelogioNativoDoContainer(g);
+            if(seg!==null&&seg>maiorTempoGenesys){
+                maiorTempoGenesys=seg;
+            }
+        }
+    }
+
+    /* 2. Verifica também a barra/painel de chamada de voz (onde ficam Mute/Hold/Teclado/Desligar)
+          e lê diretamente o relógio nativo da ligação exibido pelo Genesys */
+    const controlesVoz=document.querySelectorAll(
+        "[aria-label*='Mute' i], [aria-label*='Silenciar' i], [aria-label*='Hold' i], [aria-label*='Espera' i], [aria-label*='Desligar chamada' i], [aria-label*='Disconnect call' i], [class*='voice-call'], [class*='call-controls']"
+    );
+
+    for(const el of controlesVoz){
+        const r=el.getBoundingClientRect();
+        if(r.width>0&&r.height>0){
+            ligacaoAtivaEncontrada=true;
+            const painelChamada=el.closest("[class*='interaction'], [class*='call'], [class*='roster'], header, aside, section")||el.parentElement;
+            const seg=lerRelogioNativoDoContainer(painelChamada);
+            if(seg!==null&&seg>maiorTempoGenesys){
+                maiorTempoGenesys=seg;
+            }
+            break;
+        }
+    }
+
+    if(ligacaoAtivaEncontrada){
+        chamadaGlobal.ativa=true;
+        chamadaGlobal.segundosNativos=Math.max(chamadaGlobal.segundosNativos,maiorTempoGenesys);
+        if(chamadaGlobal.segundosNativos>=60){
+            chamadaGlobal.qualificada=true;
+        }
+        return false;
+    }else if(chamadaGlobal.ativa){
+        /* A ligação foi encerrada no Genesys: soma +1 se o relógio oficial da Genesys passou de 1:00 */
+        const devePontuar=chamadaGlobal.qualificada;
+        chamadaGlobal={ativa:false,segundosNativos:0,qualificada:false};
+        return devePontuar;
+    }
+
+    return false;
+}
+
+/* CONTROLE DOS CHATS (1 ÚNICO ATIVO POR VEZ) */
 
 const cronometros=new Map();
 let ultimoInstante=Date.now();
 let houvePrimeiraLeitura=false;
 let chaveClicadaRecente=null;
-
-let chamadaGlobal={
-    ativa:false,
-    segundos:0,
-    qualificada:false
-};
 
 function formatarSegundos(totalSeg){
     const s=Math.floor(totalSeg);
@@ -652,36 +743,6 @@ function chaveExclusivaGrupo(grupo,idx){
     return `${idx}::${nome}::${fila}`;
 }
 
-function verificarChamadaDeVozAtiva(delta){
-    const controlesVoz=document.querySelectorAll(
-        "[aria-label*='Mute' i], [aria-label*='Silenciar' i], [aria-label*='Hold' i], [aria-label*='Espera' i], [aria-label*='Desligar chamada' i], [aria-label*='Disconnect call' i], [class*='voice-call'], [class*='call-controls']"
-    );
-
-    let temChamada=false;
-    for(const el of controlesVoz){
-        const r=el.getBoundingClientRect();
-        if(r.width>0&&r.height>0){
-            temChamada=true;
-            break;
-        }
-    }
-
-    if(temChamada){
-        chamadaGlobal.ativa=true;
-        chamadaGlobal.segundos+=delta;
-        if(chamadaGlobal.segundos>=60){
-            chamadaGlobal.qualificada=true;
-        }
-        return false;
-    }else if(chamadaGlobal.ativa){
-        const devePontuar=chamadaGlobal.qualificada;
-        chamadaGlobal={ativa:false,segundos:0,qualificada:false};
-        return devePontuar;
-    }
-
-    return false;
-}
-
 function descobrirChaveAtiva(listaGrupos){
     if(listaGrupos.length===0)return null;
 
@@ -693,23 +754,19 @@ function descobrirChaveAtiva(listaGrupos){
         selecionado:g.classList.contains("is-selected")||g.querySelector(".acd-interaction-card-v2.is-selected")!==null
     }));
 
-    /* 1. Se existe exatamente 1 selecionado pela classe nativa do Genesys */
     const marcados=itens.filter(i=>i.selecionado);
     if(marcados.length===1){
         return marcados[0].chave;
     }
 
-    /* 2. Prioriza o card exato onde o usuário clicou por último */
     if(chaveClicadaRecente&&itens.some(i=>i.chave===chaveClicadaRecente)){
         return chaveClicadaRecente;
     }
 
-    /* 3. Se só há 1 conversa na lista inteira */
     if(itens.length===1){
         return itens[0].chave;
     }
 
-    /* 4. Fallback pelo cabeçalho central da conversa */
     const elementosTopo=document.querySelectorAll("span,div,h1,h2,h3,a");
     for(const el of elementosTopo){
         if(el.closest("#"+ID)||el.closest("#"+ID_RELOGIO)||el.closest(".interaction-group"))continue;
@@ -745,21 +802,22 @@ function atualizarBadgeNoCard(grupo,item){
     }
 
     const tempoFmt=formatarSegundos(item.segundos);
+    const prefixoVoz=item.isVoz?"📞 ":"";
 
     if(item.pontuado){
         badge.className="vc-badge-card vc-badge-ok-pausado";
-        badge.textContent=`✓+1 ${tempoFmt}`;
+        badge.textContent=`${prefixoVoz}✓+1 ${tempoFmt}`;
     }else if(item.segundos>=60||item.qualificado){
         badge.className=item.ativo
             ?"vc-badge-card vc-badge-ok-ativo"
             :"vc-badge-card vc-badge-ok-pausado";
-        badge.textContent=`✓ ${tempoFmt}`;
+        badge.textContent=`${prefixoVoz}✓ ${tempoFmt}`;
     }else if(item.ativo){
         badge.className="vc-badge-card vc-badge-ativo";
-        badge.textContent=`⏱ ${tempoFmt}`;
+        badge.textContent=`${prefixoVoz}⏱ ${tempoFmt}`;
     }else{
         badge.className="vc-badge-card vc-badge-pausado";
-        badge.textContent=`⏸ ${tempoFmt}`;
+        badge.textContent=`${prefixoVoz}⏸ ${tempoFmt}`;
     }
 }
 
@@ -769,7 +827,7 @@ function processarInteracoes(){
         dados.data=hoje();
         dados.total=0;
         cronometros.clear();
-        chamadaGlobal={ativa:false,segundos:0,qualificada:false};
+        chamadaGlobal={ativa:false,segundosNativos:0,qualificada:false};
         salvar();
     }
 
@@ -782,19 +840,22 @@ function processarInteracoes(){
     const chavesPresentes=new Set();
     let houvePontuacao=false;
     let jaContouUmNesteCiclo=false;
+    let ligacaoPontuadaNoGrupo=false;
 
     grupos.forEach((grupo,idx)=>{
         const chave=chaveExclusivaGrupo(grupo,idx);
         const encerrado=estaEncerradoOuWrapUp(grupo);
+        const isVoz=detectarLigacaoNoCard(grupo);
         chavesPresentes.add(chave);
 
-        let estaContando=!encerrado&&(chave===chaveAtiva)&&!jaContouUmNesteCiclo;
+        let estaContando=!encerrado&&!isVoz&&(chave===chaveAtiva)&&!jaContouUmNesteCiclo;
         if(estaContando){
             jaContouUmNesteCiclo=true;
         }
 
         if(!cronometros.has(chave)){
             cronometros.set(chave,{
+                isVoz,
                 segundos:0,
                 ativo:false,
                 qualificado:false,
@@ -803,10 +864,20 @@ function processarInteracoes(){
         }
 
         const item=cronometros.get(chave);
-        item.ativo=estaContando;
+        item.isVoz=isVoz;
 
-        if(item.ativo){
-            item.segundos+=delta;
+        if(isVoz){
+            /* Para ligação, lê diretamente o relógio oficial do Genesys */
+            const segGenesys=lerRelogioNativoDoContainer(grupo);
+            if(segGenesys!==null){
+                item.segundos=segGenesys;
+            }
+            item.ativo=!encerrado;
+        }else{
+            item.ativo=estaContando;
+            if(item.ativo){
+                item.segundos+=delta;
+            }
         }
 
         if(item.segundos>=60){
@@ -817,6 +888,7 @@ function processarInteracoes(){
             item.pontuado=true;
             dados.total++;
             houvePontuacao=true;
+            if(isVoz)ligacaoPontuadaNoGrupo=true;
         }
 
         atualizarBadgeNoCard(grupo,item);
@@ -827,12 +899,15 @@ function processarInteracoes(){
             if(houvePrimeiraLeitura&&item.qualificado&&!item.pontuado){
                 dados.total++;
                 houvePontuacao=true;
+                if(item.isVoz)ligacaoPontuadaNoGrupo=true;
             }
             cronometros.delete(chave);
         }
     }
 
-    if(verificarChamadaDeVozAtiva(delta)){
+    /* Monitora o relógio nativo da ligação no Genesys mesmo fora da lista lateral */
+    const pontuouLigacaoGlobal=monitorarLigacoesPeloRelogioGenesys(grupos);
+    if(pontuouLigacaoGlobal&&!ligacaoPontuadaNoGrupo){
         dados.total++;
         houvePontuacao=true;
     }
