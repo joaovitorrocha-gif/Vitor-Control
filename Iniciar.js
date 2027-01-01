@@ -1,12 +1,11 @@
 javascript:(()=>{"use strict";
 
-/* VITOR CONTROL v9.1 — AUTODESTRUIÇÃO DE LOOPS FANTASMAS + ISOLAMENTO TOTAL */
+/* VITOR CONTROL v9.2 — COM BOTÃO DE DIAGNÓSTICO EMBUTIDO (🔍) */
 
 const ID="vitor-control-integrado";
 const ID_RELOGIO="vitor-control-relogio-box";
 const STORAGE="vitor-control-dados-v2";
 
-/* Gera um ID exclusivo para esta execução e invalida qualquer anterior */
 const INSTANCIA_ATUAL=Date.now()+"_"+Math.random();
 window.__vcInstanciaAtiva=INSTANCIA_ATUAL;
 
@@ -72,13 +71,13 @@ estilo.textContent=`
 #${ID}{
  top:10px;
  left:41%;
- min-width:112px;
+ min-width:136px;
  flex-direction:column !important;
  overflow:visible !important;
 }
 #${ID_RELOGIO}{
  top:10px;
- left:50%;
+ left:51%;
  min-width:104px;
  letter-spacing:0.5px;
 }
@@ -87,7 +86,12 @@ estilo.textContent=`
  align-items:center;
  justify-content:space-between;
  width:100%;
- gap:10px;
+ gap:8px;
+}
+#${ID} .vc-botoes-topo{
+ display:flex;
+ align-items:center;
+ gap:4px;
 }
 #${ID} .vc-total{
  font-size:16px;
@@ -135,13 +139,13 @@ estilo.textContent=`
  transition:width 0.25s ease, background 0.25s ease;
 }
 
-/* PAINEL DE CONFIGURAÇÃO EXPANDIDO */
-#${ID} .vc-config{
+/* PAINEL DE CONFIGURAÇÃO E DIAGNÓSTICO */
+#${ID} .vc-config, #${ID} .vc-diag-box{
  display:none;
  position:absolute;
  top:46px;
  left:0;
- width:235px;
+ width:250px;
  box-sizing:border-box;
  background:rgba(24,28,36,0.98);
  border:1px solid rgba(148,163,184,0.32);
@@ -152,6 +156,22 @@ estilo.textContent=`
  gap:10px;
  font-size:12px;
  cursor:default;
+}
+#${ID} .vc-diag-box{
+ width:320px;
+}
+#${ID} .vc-diag-texto{
+ width:100%;
+ height:140px;
+ box-sizing:border-box;
+ background:#0f172a;
+ color:#e2e8f0;
+ border:1px solid #475569;
+ border-radius:6px;
+ padding:6px;
+ font:11px Consolas,monospace;
+ resize:none;
+ user-select:text !important;
 }
 #${ID} .vc-cfg-header{
  display:flex;
@@ -305,14 +325,17 @@ estilo.textContent=`
 
 document.head.appendChild(estilo);
 
-/* MÓDULO 1: CONTADOR LIMPO + PAINEL DE CONFIGURAÇÃO EXPANDIDO */
+/* MÓDULO 1: CONTADOR + BOTÃO DIAGNÓSTICO (🔍) + CONFIGURAÇÃO */
 
 const ui=document.createElement("div");
 ui.id=ID;
 ui.innerHTML=`
  <div class="vc-linha">
   <span class="vc-total" id="vc-total">0/45</span>
-  <button type="button" id="vc-engrenagem" title="Configurações">⚙</button>
+  <div class="vc-botoes-topo">
+   <button type="button" id="vc-btn-diag" title="Diagnóstico da tela">🔍</button>
+   <button type="button" id="vc-engrenagem" title="Configurações">⚙</button>
+  </div>
  </div>
  <div class="vc-barra-bg">
   <div class="vc-barra-fill" id="vc-barra"></div>
@@ -340,6 +363,14 @@ ui.innerHTML=`
    <button type="button" id="vc-zerar" class="vc-btn-perigo" title="Zerar contagem de hoje">Zerar dia</button>
    <button type="button" id="vc-salvar" class="vc-btn-salvar-tudo">Salvar</button>
   </div>
+ </div>
+ <div class="vc-diag-box" id="vc-diag-box">
+  <div class="vc-cfg-header">
+   <span>DIAGNÓSTICO DOS CARDS</span>
+   <button type="button" id="vc-fechar-diag" class="vc-cfg-fechar" title="Fechar">✕</button>
+  </div>
+  <textarea id="vc-diag-texto" class="vc-diag-texto" readonly></textarea>
+  <button type="button" id="vc-copiar-diag" class="vc-btn-salvar-tudo">Copiar diagnóstico</button>
  </div>
 `;
 if(dados.posUI){
@@ -503,7 +534,7 @@ function tornarArrastavel(elemento,chavePosicao){
     let inicioX=0,inicioY=0,posX=0,posY=0;
 
     elemento.addEventListener("pointerdown",e=>{
-        if(e.target.closest("button,input,.vc-config"))return;
+        if(e.target.closest("button,input,textarea,.vc-config,.vc-diag-box"))return;
 
         arrastando=true;
         const r=elemento.getBoundingClientRect();
@@ -544,6 +575,61 @@ function tornarArrastavel(elemento,chavePosicao){
 tornarArrastavel(ui,"posUI");
 tornarArrastavel(uiRelogio,"posRelogio");
 
+/* DIAGNÓSTICO EMBUTIDO (🔍) */
+
+const diagBox=ui.querySelector("#vc-diag-box");
+const diagTexto=ui.querySelector("#vc-diag-texto");
+
+function gerarRelatorioDiagnostico(){
+    const grupos=Array.from(document.querySelectorAll(".interaction-group"));
+    const linhas=[`Total grupos: ${grupos.length}`];
+
+    grupos.forEach((g,i)=>{
+        const card=g.querySelector(".acd-interaction-card-v2")||g.firstElementChild;
+        const nome=g.querySelector(".participant-name")?.textContent?.trim()||"sem nome";
+        const icone=g.querySelector(".interaction-type-icon-v2, [class*='interaction-type'], gux-icon");
+        linhas.push(
+            `--- Card ${i} (${nome}) ---`,
+            `Grupo cls: ${g.className}`,
+            `Card cls: ${card?.className||"n/a"}`,
+            `Card attrs: ${card?Array.from(card.attributes).map(a=>`${a.name}="${a.value}"`).join(" "):"n/a"}`,
+            `Card BG: ${card?getComputedStyle(card).backgroundColor:"n/a"}`,
+            `Icone: ${icone?`${icone.tagName} cls="${icone.className}" icon="${icone.getAttribute("icon-name")||""}"`:"n/a"}`
+        );
+    });
+
+    const topo=Array.from(document.querySelectorAll("h1,h2,h3,[class*='participant'],[class*='header']"))
+        .filter(el=>!el.closest(".interaction-group")&&!el.closest("#"+ID)&&el.getBoundingClientRect().left>220&&el.getBoundingClientRect().top<160)
+        .slice(0,6)
+        .map(el=>`${el.tagName}.${el.className}: "${el.textContent.trim().slice(0,40)}"`);
+    linhas.push("--- Topo Centro ---",...topo);
+
+    return linhas.join("\n");
+}
+
+ui.querySelector("#vc-btn-diag").addEventListener("click",()=>{
+    configuracao.style.display="none";
+    const aberto=diagBox.style.display==="flex";
+    if(aberto){
+        diagBox.style.display="none";
+    }else{
+        diagTexto.value=gerarRelatorioDiagnostico();
+        diagBox.style.display="flex";
+    }
+});
+
+ui.querySelector("#vc-fechar-diag").addEventListener("click",()=>{
+    diagBox.style.display="none";
+});
+
+ui.querySelector("#vc-copiar-diag").addEventListener("click",()=>{
+    diagTexto.select();
+    navigator.clipboard?.writeText(diagTexto.value);
+    const btn=ui.querySelector("#vc-copiar-diag");
+    btn.textContent="Copiado!";
+    setTimeout(()=>btn.textContent="Copiar diagnóstico",1500);
+});
+
 /* LÓGICA DO PAINEL DE CONFIGURAÇÃO EXPANDIDO */
 
 const configuracao=ui.querySelector("#vc-config");
@@ -551,6 +637,7 @@ const inputTotal=ui.querySelector("#vc-input-total");
 const inputMeta=ui.querySelector("#vc-meta");
 
 function abrirConfiguracoes(){
+    diagBox.style.display="none";
     inputTotal.value=dados.total;
     inputMeta.value=dados.meta;
     configuracao.style.display="flex";
@@ -607,7 +694,7 @@ ui.querySelector("#vc-salvar").addEventListener("click",()=>{
 ui.querySelector("#vc-zerar").addEventListener("click",()=>{
     if(confirm("Deseja zerar a contagem de atendimentos de hoje?")){
         dados.total=0;
-        cronometros.clear();
+        listaRastreada.clear();
         chamadaGlobal={ativa:false,segundos:0,qualificada:false};
         salvar();
         atualizarVisual();
@@ -615,7 +702,7 @@ ui.querySelector("#vc-zerar").addEventListener("click",()=>{
     }
 });
 
-/* REGISTRO POR REFERÊNCIA DIRETA AO ELEMENTO DOM (SEM CONFLITO DE NOMES IGUAIS) */
+/* REGISTRO POR REFERÊNCIA DIRETA AO ELEMENTO DOM */
 
 const cronometros=new WeakMap();
 const listaRastreada=new Set();
@@ -677,7 +764,6 @@ function verificarChamadaDeVozAtiva(delta){
 function descobrirUnicoGrupoAberto(listaGrupos){
     if(listaGrupos.length===0)return null;
 
-    /* 1. Verifica classe nativa de seleção do Genesys */
     const selecionados=listaGrupos.filter(g=>
         g.classList.contains("is-selected")||
         g.querySelector(".acd-interaction-card-v2.is-selected")!==null
@@ -686,12 +772,10 @@ function descobrirUnicoGrupoAberto(listaGrupos){
         return selecionados[0];
     }
 
-    /* 2. Se houve clique direto recente em um grupo que ainda está na lista, usa ele */
     if(grupoClicadoRecente&&listaGrupos.includes(grupoClicadoRecente)){
         return grupoClicadoRecente;
     }
 
-    /* 3. Se só há 1 conversa na fila inteira, ela é a aberta */
     if(listaGrupos.length===1){
         return listaGrupos[0];
     }
@@ -789,7 +873,6 @@ function processarInteracoes(){
         atualizarBadgeNoCard(grupo,item);
     });
 
-    /* Verifica grupos que foram encerrados e saíram do DOM */
     for(const grupoAntigo of Array.from(listaRastreada)){
         if(!setGruposAtuais.has(grupoAntigo)||!document.body.contains(grupoAntigo)){
             const item=cronometros.get(grupoAntigo);
@@ -834,7 +917,7 @@ function atualizarVisual(){
         new Date().toLocaleTimeString("pt-BR",{hour12:false});
 }
 
-/* CICLO RÁPIDO (200ms) + CLIQUE IMEDIATO + AUTODESTRUIÇÃO SE SUBSTITUÍDO */
+/* CICLO RÁPIDO + CLIQUE IMEDIATO */
 
 let ativo=true;
 
