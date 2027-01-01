@@ -1,6 +1,6 @@
 javascript:(()=>{"use strict";
 
-/* VITOR CONTROL v9.2 — COM BOTÃO DE DIAGNÓSTICO EMBUTIDO (🔍) */
+/* VITOR CONTROL v9.3 — TRAVA ABSOLUTA DE 1 ÚNICO ATENDIMENTO ATIVO */
 
 const ID="vitor-control-integrado";
 const ID_RELOGIO="vitor-control-relogio-box";
@@ -71,13 +71,13 @@ estilo.textContent=`
 #${ID}{
  top:10px;
  left:41%;
- min-width:136px;
+ min-width:112px;
  flex-direction:column !important;
  overflow:visible !important;
 }
 #${ID_RELOGIO}{
  top:10px;
- left:51%;
+ left:50%;
  min-width:104px;
  letter-spacing:0.5px;
 }
@@ -86,12 +86,7 @@ estilo.textContent=`
  align-items:center;
  justify-content:space-between;
  width:100%;
- gap:8px;
-}
-#${ID} .vc-botoes-topo{
- display:flex;
- align-items:center;
- gap:4px;
+ gap:10px;
 }
 #${ID} .vc-total{
  font-size:16px;
@@ -139,13 +134,13 @@ estilo.textContent=`
  transition:width 0.25s ease, background 0.25s ease;
 }
 
-/* PAINEL DE CONFIGURAÇÃO E DIAGNÓSTICO */
-#${ID} .vc-config, #${ID} .vc-diag-box{
+/* PAINEL DE CONFIGURAÇÃO EXPANDIDO */
+#${ID} .vc-config{
  display:none;
  position:absolute;
  top:46px;
  left:0;
- width:250px;
+ width:235px;
  box-sizing:border-box;
  background:rgba(24,28,36,0.98);
  border:1px solid rgba(148,163,184,0.32);
@@ -156,22 +151,6 @@ estilo.textContent=`
  gap:10px;
  font-size:12px;
  cursor:default;
-}
-#${ID} .vc-diag-box{
- width:320px;
-}
-#${ID} .vc-diag-texto{
- width:100%;
- height:140px;
- box-sizing:border-box;
- background:#0f172a;
- color:#e2e8f0;
- border:1px solid #475569;
- border-radius:6px;
- padding:6px;
- font:11px Consolas,monospace;
- resize:none;
- user-select:text !important;
 }
 #${ID} .vc-cfg-header{
  display:flex;
@@ -325,17 +304,14 @@ estilo.textContent=`
 
 document.head.appendChild(estilo);
 
-/* MÓDULO 1: CONTADOR + BOTÃO DIAGNÓSTICO (🔍) + CONFIGURAÇÃO */
+/* MÓDULO 1: CONTADOR LIMPO + PAINEL DE CONFIGURAÇÃO EXPANDIDO */
 
 const ui=document.createElement("div");
 ui.id=ID;
 ui.innerHTML=`
  <div class="vc-linha">
   <span class="vc-total" id="vc-total">0/45</span>
-  <div class="vc-botoes-topo">
-   <button type="button" id="vc-btn-diag" title="Diagnóstico da tela">🔍</button>
-   <button type="button" id="vc-engrenagem" title="Configurações">⚙</button>
-  </div>
+  <button type="button" id="vc-engrenagem" title="Configurações">⚙</button>
  </div>
  <div class="vc-barra-bg">
   <div class="vc-barra-fill" id="vc-barra"></div>
@@ -363,14 +339,6 @@ ui.innerHTML=`
    <button type="button" id="vc-zerar" class="vc-btn-perigo" title="Zerar contagem de hoje">Zerar dia</button>
    <button type="button" id="vc-salvar" class="vc-btn-salvar-tudo">Salvar</button>
   </div>
- </div>
- <div class="vc-diag-box" id="vc-diag-box">
-  <div class="vc-cfg-header">
-   <span>DIAGNÓSTICO DOS CARDS</span>
-   <button type="button" id="vc-fechar-diag" class="vc-cfg-fechar" title="Fechar">✕</button>
-  </div>
-  <textarea id="vc-diag-texto" class="vc-diag-texto" readonly></textarea>
-  <button type="button" id="vc-copiar-diag" class="vc-btn-salvar-tudo">Copiar diagnóstico</button>
  </div>
 `;
 if(dados.posUI){
@@ -534,7 +502,7 @@ function tornarArrastavel(elemento,chavePosicao){
     let inicioX=0,inicioY=0,posX=0,posY=0;
 
     elemento.addEventListener("pointerdown",e=>{
-        if(e.target.closest("button,input,textarea,.vc-config,.vc-diag-box"))return;
+        if(e.target.closest("button,input,.vc-config"))return;
 
         arrastando=true;
         const r=elemento.getBoundingClientRect();
@@ -575,61 +543,6 @@ function tornarArrastavel(elemento,chavePosicao){
 tornarArrastavel(ui,"posUI");
 tornarArrastavel(uiRelogio,"posRelogio");
 
-/* DIAGNÓSTICO EMBUTIDO (🔍) */
-
-const diagBox=ui.querySelector("#vc-diag-box");
-const diagTexto=ui.querySelector("#vc-diag-texto");
-
-function gerarRelatorioDiagnostico(){
-    const grupos=Array.from(document.querySelectorAll(".interaction-group"));
-    const linhas=[`Total grupos: ${grupos.length}`];
-
-    grupos.forEach((g,i)=>{
-        const card=g.querySelector(".acd-interaction-card-v2")||g.firstElementChild;
-        const nome=g.querySelector(".participant-name")?.textContent?.trim()||"sem nome";
-        const icone=g.querySelector(".interaction-type-icon-v2, [class*='interaction-type'], gux-icon");
-        linhas.push(
-            `--- Card ${i} (${nome}) ---`,
-            `Grupo cls: ${g.className}`,
-            `Card cls: ${card?.className||"n/a"}`,
-            `Card attrs: ${card?Array.from(card.attributes).map(a=>`${a.name}="${a.value}"`).join(" "):"n/a"}`,
-            `Card BG: ${card?getComputedStyle(card).backgroundColor:"n/a"}`,
-            `Icone: ${icone?`${icone.tagName} cls="${icone.className}" icon="${icone.getAttribute("icon-name")||""}"`:"n/a"}`
-        );
-    });
-
-    const topo=Array.from(document.querySelectorAll("h1,h2,h3,[class*='participant'],[class*='header']"))
-        .filter(el=>!el.closest(".interaction-group")&&!el.closest("#"+ID)&&el.getBoundingClientRect().left>220&&el.getBoundingClientRect().top<160)
-        .slice(0,6)
-        .map(el=>`${el.tagName}.${el.className}: "${el.textContent.trim().slice(0,40)}"`);
-    linhas.push("--- Topo Centro ---",...topo);
-
-    return linhas.join("\n");
-}
-
-ui.querySelector("#vc-btn-diag").addEventListener("click",()=>{
-    configuracao.style.display="none";
-    const aberto=diagBox.style.display==="flex";
-    if(aberto){
-        diagBox.style.display="none";
-    }else{
-        diagTexto.value=gerarRelatorioDiagnostico();
-        diagBox.style.display="flex";
-    }
-});
-
-ui.querySelector("#vc-fechar-diag").addEventListener("click",()=>{
-    diagBox.style.display="none";
-});
-
-ui.querySelector("#vc-copiar-diag").addEventListener("click",()=>{
-    diagTexto.select();
-    navigator.clipboard?.writeText(diagTexto.value);
-    const btn=ui.querySelector("#vc-copiar-diag");
-    btn.textContent="Copiado!";
-    setTimeout(()=>btn.textContent="Copiar diagnóstico",1500);
-});
-
 /* LÓGICA DO PAINEL DE CONFIGURAÇÃO EXPANDIDO */
 
 const configuracao=ui.querySelector("#vc-config");
@@ -637,7 +550,6 @@ const inputTotal=ui.querySelector("#vc-input-total");
 const inputMeta=ui.querySelector("#vc-meta");
 
 function abrirConfiguracoes(){
-    diagBox.style.display="none";
     inputTotal.value=dados.total;
     inputMeta.value=dados.meta;
     configuracao.style.display="flex";
@@ -694,7 +606,7 @@ ui.querySelector("#vc-salvar").addEventListener("click",()=>{
 ui.querySelector("#vc-zerar").addEventListener("click",()=>{
     if(confirm("Deseja zerar a contagem de atendimentos de hoje?")){
         dados.total=0;
-        listaRastreada.clear();
+        cronometros.clear();
         chamadaGlobal={ativa:false,segundos:0,qualificada:false};
         salvar();
         atualizarVisual();
@@ -702,13 +614,12 @@ ui.querySelector("#vc-zerar").addEventListener("click",()=>{
     }
 });
 
-/* REGISTRO POR REFERÊNCIA DIRETA AO ELEMENTO DOM */
+/* CONTROLE SIMPLES E DIRETO (1 ÚNICO ATENDIMENTO ATIVO POR VEZ) */
 
-const cronometros=new WeakMap();
-const listaRastreada=new Set();
+const cronometros=new Map();
 let ultimoInstante=Date.now();
 let houvePrimeiraLeitura=false;
-let grupoClicadoRecente=null;
+let chaveClicadaRecente=null;
 
 let chamadaGlobal={
     ativa:false,
@@ -725,10 +636,20 @@ function formatarSegundos(totalSeg){
     return hrs>0?`${hrs}:${pad(mins)}:${pad(secs)}`:`${pad(mins)}:${pad(secs)}`;
 }
 
+function normalizar(txt){
+    return (txt||"").replace(/\s+/g," ").trim().toLowerCase();
+}
+
 function estaEncerradoOuWrapUp(grupo){
     const cls=(grupo.className||"").toLowerCase();
     const cardCls=(grupo.querySelector(".acd-interaction-card-v2")?.className||"").toLowerCase();
     return /wrap-?up|disconnected|desconectado/.test(cls+" "+cardCls);
+}
+
+function chaveExclusivaGrupo(grupo,idx){
+    const nome=grupo.querySelector(".participant-name")?.textContent.trim()||`Cliente_${idx}`;
+    const fila=grupo.querySelector(".int-queue")?.textContent.trim()||"";
+    return `${idx}::${nome}::${fila}`;
 }
 
 function verificarChamadaDeVozAtiva(delta){
@@ -761,23 +682,51 @@ function verificarChamadaDeVozAtiva(delta){
     return false;
 }
 
-function descobrirUnicoGrupoAberto(listaGrupos){
+function descobrirChaveAtiva(listaGrupos){
     if(listaGrupos.length===0)return null;
 
-    const selecionados=listaGrupos.filter(g=>
-        g.classList.contains("is-selected")||
-        g.querySelector(".acd-interaction-card-v2.is-selected")!==null
-    );
-    if(selecionados.length===1){
-        return selecionados[0];
+    const itens=listaGrupos.map((g,idx)=>({
+        grupo:g,
+        idx,
+        chave:chaveExclusivaGrupo(g,idx),
+        nomeNorm:normalizar(g.querySelector(".participant-name")?.textContent),
+        selecionado:g.classList.contains("is-selected")||g.querySelector(".acd-interaction-card-v2.is-selected")!==null
+    }));
+
+    /* 1. Se existe exatamente 1 selecionado pela classe nativa do Genesys */
+    const marcados=itens.filter(i=>i.selecionado);
+    if(marcados.length===1){
+        return marcados[0].chave;
     }
 
-    if(grupoClicadoRecente&&listaGrupos.includes(grupoClicadoRecente)){
-        return grupoClicadoRecente;
+    /* 2. Prioriza o card exato onde o usuário clicou por último */
+    if(chaveClicadaRecente&&itens.some(i=>i.chave===chaveClicadaRecente)){
+        return chaveClicadaRecente;
     }
 
-    if(listaGrupos.length===1){
-        return listaGrupos[0];
+    /* 3. Se só há 1 conversa na lista inteira */
+    if(itens.length===1){
+        return itens[0].chave;
+    }
+
+    /* 4. Fallback pelo cabeçalho central da conversa */
+    const elementosTopo=document.querySelectorAll("span,div,h1,h2,h3,a");
+    for(const el of elementosTopo){
+        if(el.closest("#"+ID)||el.closest("#"+ID_RELOGIO)||el.closest(".interaction-group"))continue;
+        if(el.children.length>1)continue;
+
+        const rect=el.getBoundingClientRect();
+        if(rect.width===0||rect.height===0)continue;
+        if(rect.left<230||rect.top<45||rect.top>145)continue;
+
+        const textoCentro=normalizar(el.textContent);
+        if(!textoCentro)continue;
+
+        for(const item of itens){
+            if(item.nomeNorm&&(textoCentro===item.nomeNorm||textoCentro.startsWith(item.nomeNorm))){
+                return item.chave;
+            }
+        }
     }
 
     return null;
@@ -819,7 +768,7 @@ function processarInteracoes(){
     if(dados.data!==hoje()){
         dados.data=hoje();
         dados.total=0;
-        listaRastreada.clear();
+        cronometros.clear();
         chamadaGlobal={ativa:false,segundos:0,qualificada:false};
         salvar();
     }
@@ -829,31 +778,31 @@ function processarInteracoes(){
     ultimoInstante=agora;
 
     const grupos=Array.from(document.querySelectorAll(".interaction-group"));
-    const grupoAberto=descobrirUnicoGrupoAberto(grupos);
-    const setGruposAtuais=new Set(grupos);
+    const chaveAtiva=descobrirChaveAtiva(grupos);
+    const chavesPresentes=new Set();
     let houvePontuacao=false;
-    let jaAtivouUmNesteCiclo=false;
+    let jaContouUmNesteCiclo=false;
 
-    grupos.forEach(grupo=>{
+    grupos.forEach((grupo,idx)=>{
+        const chave=chaveExclusivaGrupo(grupo,idx);
         const encerrado=estaEncerradoOuWrapUp(grupo);
+        chavesPresentes.add(chave);
 
-        let estaContando=!encerrado&&(grupo===grupoAberto)&&!jaAtivouUmNesteCiclo;
+        let estaContando=!encerrado&&(chave===chaveAtiva)&&!jaContouUmNesteCiclo;
         if(estaContando){
-            jaAtivouUmNesteCiclo=true;
+            jaContouUmNesteCiclo=true;
         }
 
-        if(!cronometros.has(grupo)){
-            const novoItem={
+        if(!cronometros.has(chave)){
+            cronometros.set(chave,{
                 segundos:0,
                 ativo:false,
                 qualificado:false,
                 pontuado:false
-            };
-            cronometros.set(grupo,novoItem);
-            listaRastreada.add(grupo);
+            });
         }
 
-        const item=cronometros.get(grupo);
+        const item=cronometros.get(chave);
         item.ativo=estaContando;
 
         if(item.ativo){
@@ -873,15 +822,13 @@ function processarInteracoes(){
         atualizarBadgeNoCard(grupo,item);
     });
 
-    for(const grupoAntigo of Array.from(listaRastreada)){
-        if(!setGruposAtuais.has(grupoAntigo)||!document.body.contains(grupoAntigo)){
-            const item=cronometros.get(grupoAntigo);
-            if(item&&houvePrimeiraLeitura&&item.qualificado&&!item.pontuado){
-                item.pontuado=true;
+    for(const [chave,item] of cronometros.entries()){
+        if(!chavesPresentes.has(chave)){
+            if(houvePrimeiraLeitura&&item.qualificado&&!item.pontuado){
                 dados.total++;
                 houvePontuacao=true;
             }
-            listaRastreada.delete(grupoAntigo);
+            cronometros.delete(chave);
         }
     }
 
@@ -935,14 +882,18 @@ function ciclo(){
     }
 }
 
-const intervalo=setInterval(ciclo,200);
+const intervalo=setInterval(ciclo,250);
 
 const onInteracaoUsuario=e=>{
     if(!ativo||window.__vcInstanciaAtiva!==INSTANCIA_ATUAL)return;
     const caminho=typeof e.composedPath==="function"?e.composedPath():[e.target];
     for(const no of caminho){
         if(no&&no.nodeType===1&&no.classList?.contains("interaction-group")){
-            grupoClicadoRecente=no;
+            const grupos=Array.from(document.querySelectorAll(".interaction-group"));
+            const idx=grupos.indexOf(no);
+            if(idx>=0){
+                chaveClicadaRecente=chaveExclusivaGrupo(no,idx);
+            }
             break;
         }
     }
