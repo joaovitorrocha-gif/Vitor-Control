@@ -1,10 +1,14 @@
 javascript:(()=>{"use strict";
 
-/* VITOR CONTROL v9.0 — ZERO DELAY + TRAVA ÚNICA REAL + SEM SALTO DE TEMPO */
+/* VITOR CONTROL v9.1 — AUTODESTRUIÇÃO DE LOOPS FANTASMAS + ISOLAMENTO TOTAL */
 
 const ID="vitor-control-integrado";
 const ID_RELOGIO="vitor-control-relogio-box";
 const STORAGE="vitor-control-dados-v2";
+
+/* Gera um ID exclusivo para esta execução e invalida qualquer anterior */
+const INSTANCIA_ATUAL=Date.now()+"_"+Math.random();
+window.__vcInstanciaAtiva=INSTANCIA_ATUAL;
 
 if(window.__vcCleanup){
     try{window.__vcCleanup();}catch(e){}
@@ -452,6 +456,7 @@ function mostrarFeedbackTrava(btn,passo){
 }
 
 function interceptarAcaoEncerrar(e){
+    if(window.__vcInstanciaAtiva!==INSTANCIA_ATUAL)return;
     if(Date.now()<liberadoAte)return;
 
     const btn=detectarBotaoEncerrarChat(e);
@@ -610,11 +615,13 @@ ui.querySelector("#vc-zerar").addEventListener("click",()=>{
     }
 });
 
-/* DETECÇÃO LIMPA (ZERO LEITURA DE TEXTO DE CHAT E ZERO DELAY) */
+/* REGISTRO POR REFERÊNCIA DIRETA AO ELEMENTO DOM (SEM CONFLITO DE NOMES IGUAIS) */
 
-const cronometros=new Map();
+const cronometros=new WeakMap();
+const listaRastreada=new Set();
 let ultimoInstante=Date.now();
 let houvePrimeiraLeitura=false;
+let grupoClicadoRecente=null;
 
 let chamadaGlobal={
     ativa:false,
@@ -631,17 +638,12 @@ function formatarSegundos(totalSeg){
     return hrs>0?`${hrs}:${pad(mins)}:${pad(secs)}`:`${pad(mins)}:${pad(secs)}`;
 }
 
-function normalizar(txt){
-    return (txt||"").replace(/\s+/g," ").trim().toLowerCase();
-}
-
 function estaEncerradoOuWrapUp(grupo){
     const cls=(grupo.className||"").toLowerCase();
     const cardCls=(grupo.querySelector(".acd-interaction-card-v2")?.className||"").toLowerCase();
     return /wrap-?up|disconnected|desconectado/.test(cls+" "+cardCls);
 }
 
-/* Identifica chamada de voz APENAS se houver controles de telefone/mute ativos na tela */
 function verificarChamadaDeVozAtiva(delta){
     const controlesVoz=document.querySelectorAll(
         "[aria-label*='Mute' i], [aria-label*='Silenciar' i], [aria-label*='Hold' i], [aria-label*='Espera' i], [aria-label*='Desligar chamada' i], [aria-label*='Disconnect call' i], [class*='voice-call'], [class*='call-controls']"
@@ -672,11 +674,10 @@ function verificarChamadaDeVozAtiva(delta){
     return false;
 }
 
-/* Descobre o ÚNICO grupo aberto no painel central */
 function descobrirUnicoGrupoAberto(listaGrupos){
     if(listaGrupos.length===0)return null;
 
-    /* 1. Verifica pela classe nativa de seleção do Genesys */
+    /* 1. Verifica classe nativa de seleção do Genesys */
     const selecionados=listaGrupos.filter(g=>
         g.classList.contains("is-selected")||
         g.querySelector(".acd-interaction-card-v2.is-selected")!==null
@@ -685,29 +686,14 @@ function descobrirUnicoGrupoAberto(listaGrupos){
         return selecionados[0];
     }
 
-    /* 2. Fallback pelo cabeçalho central da conversa */
-    const candidatos=listaGrupos.map(g=>({
-        grupo:g,
-        nomeNorm:normalizar(g.querySelector(".participant-name")?.textContent)
-    })).filter(c=>c.nomeNorm.length>0);
+    /* 2. Se houve clique direto recente em um grupo que ainda está na lista, usa ele */
+    if(grupoClicadoRecente&&listaGrupos.includes(grupoClicadoRecente)){
+        return grupoClicadoRecente;
+    }
 
-    const elementosTopo=document.querySelectorAll("span,div,h1,h2,h3,a");
-    for(const el of elementosTopo){
-        if(el.closest("#"+ID)||el.closest("#"+ID_RELOGIO)||el.closest(".interaction-group"))continue;
-        if(el.children.length>1)continue;
-
-        const rect=el.getBoundingClientRect();
-        if(rect.width===0||rect.height===0)continue;
-        if(rect.left<230||rect.top<45||rect.top>145)continue;
-
-        const textoCentro=normalizar(el.textContent);
-        if(!textoCentro)continue;
-
-        for(const cand of candidatos){
-            if(textoCentro===cand.nomeNorm||textoCentro.startsWith(cand.nomeNorm)){
-                return cand.grupo;
-            }
-        }
+    /* 3. Se só há 1 conversa na fila inteira, ela é a aberta */
+    if(listaGrupos.length===1){
+        return listaGrupos[0];
     }
 
     return null;
@@ -749,7 +735,7 @@ function processarInteracoes(){
     if(dados.data!==hoje()){
         dados.data=hoje();
         dados.total=0;
-        cronometros.clear();
+        listaRastreada.clear();
         chamadaGlobal={ativa:false,segundos:0,qualificada:false};
         salvar();
     }
@@ -760,35 +746,30 @@ function processarInteracoes(){
 
     const grupos=Array.from(document.querySelectorAll(".interaction-group"));
     const grupoAberto=descobrirUnicoGrupoAberto(grupos);
-    const chavesAtivas=new Set();
+    const setGruposAtuais=new Set(grupos);
     let houvePontuacao=false;
-
-    /* Trava física: impossível mais de 1 card contar no mesmo ciclo */
     let jaAtivouUmNesteCiclo=false;
 
-    grupos.forEach((grupo,idx)=>{
-        const nomeBruto=grupo.querySelector(".participant-name")?.textContent.trim()||`Cliente_${idx}`;
-        const fila=grupo.querySelector(".int-queue")?.textContent.trim()||"";
+    grupos.forEach(grupo=>{
         const encerrado=estaEncerradoOuWrapUp(grupo);
-
-        const chave=`${nomeBruto}::${fila}`;
-        chavesAtivas.add(chave);
 
         let estaContando=!encerrado&&(grupo===grupoAberto)&&!jaAtivouUmNesteCiclo;
         if(estaContando){
             jaAtivouUmNesteCiclo=true;
         }
 
-        if(!cronometros.has(chave)){
-            cronometros.set(chave,{
+        if(!cronometros.has(grupo)){
+            const novoItem={
                 segundos:0,
                 ativo:false,
                 qualificado:false,
                 pontuado:false
-            });
+            };
+            cronometros.set(grupo,novoItem);
+            listaRastreada.add(grupo);
         }
 
-        const item=cronometros.get(chave);
+        const item=cronometros.get(grupo);
         item.ativo=estaContando;
 
         if(item.ativo){
@@ -808,17 +789,19 @@ function processarInteracoes(){
         atualizarBadgeNoCard(grupo,item);
     });
 
-    for(const [chave,item] of cronometros.entries()){
-        if(!chavesAtivas.has(chave)){
-            if(houvePrimeiraLeitura&&item.qualificado&&!item.pontuado){
+    /* Verifica grupos que foram encerrados e saíram do DOM */
+    for(const grupoAntigo of Array.from(listaRastreada)){
+        if(!setGruposAtuais.has(grupoAntigo)||!document.body.contains(grupoAntigo)){
+            const item=cronometros.get(grupoAntigo);
+            if(item&&houvePrimeiraLeitura&&item.qualificado&&!item.pontuado){
+                item.pontuado=true;
                 dados.total++;
                 houvePontuacao=true;
             }
-            cronometros.delete(chave);
+            listaRastreada.delete(grupoAntigo);
         }
     }
 
-    /* Verifica chamada de voz em paralelo (sem interferir nos chats) */
     if(verificarChamadaDeVozAtiva(delta)){
         dados.total++;
         houvePontuacao=true;
@@ -851,12 +834,16 @@ function atualizarVisual(){
         new Date().toLocaleTimeString("pt-BR",{hour12:false});
 }
 
-/* CICLO RÁPIDO (250ms = ZERO DELAY) + REAÇÃO IMEDIATA AO CLIQUE */
+/* CICLO RÁPIDO (200ms) + CLIQUE IMEDIATO + AUTODESTRUIÇÃO SE SUBSTITUÍDO */
 
 let ativo=true;
 
 function ciclo(){
-    if(!ativo)return;
+    if(!ativo||window.__vcInstanciaAtiva!==INSTANCIA_ATUAL){
+        ativo=false;
+        clearInterval(intervalo);
+        return;
+    }
     try{
         processarInteracoes();
         atualizarVisual();
@@ -865,19 +852,25 @@ function ciclo(){
     }
 }
 
-const intervalo=setInterval(ciclo,250);
+const intervalo=setInterval(ciclo,200);
 
-const onCliqueRapido=()=>{
-    if(!ativo)return;
-    setTimeout(ciclo,30);
-    setTimeout(ciclo,120);
+const onInteracaoUsuario=e=>{
+    if(!ativo||window.__vcInstanciaAtiva!==INSTANCIA_ATUAL)return;
+    const caminho=typeof e.composedPath==="function"?e.composedPath():[e.target];
+    for(const no of caminho){
+        if(no&&no.nodeType===1&&no.classList?.contains("interaction-group")){
+            grupoClicadoRecente=no;
+            break;
+        }
+    }
+    ciclo();
 };
-document.addEventListener("click",onCliqueRapido,true);
+document.addEventListener("pointerdown",onInteracaoUsuario,true);
 
 window.__vcCleanup=()=>{
     ativo=false;
     clearInterval(intervalo);
-    document.removeEventListener("click",onCliqueRapido,true);
+    document.removeEventListener("pointerdown",onInteracaoUsuario,true);
     eventosBloqueio.forEach(ev=>document.removeEventListener(ev,interceptarAcaoEncerrar,true));
 };
 
